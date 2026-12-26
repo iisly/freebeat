@@ -41,4 +41,29 @@ describe('Store undo/redo history', () => {
     store.setSynthStep(0, 0, null);
     expect(store.getState().patterns[0].synth[1]?.tie).toBeUndefined();
   });
+
+  it('clears only the active tab scope with clearPatternScope and restores via undo', () => {
+    const store = new Store();
+    store.loadPreset('clear');
+    store.setDrumStep(0, 'kick', 0, 2);
+    store.setBassStep(0, 0, { degree: 3, accent: false, chord: false });
+    store.setSynthStep(0, 0, { degree: 7, accent: false, chord: true });
+
+    store.clearPatternScope(0, 'drums');
+    expect(store.getState().patterns[0].drums.kick[0]).toBe(0);
+    expect(store.getState().patterns[0].bass[0]?.degree).toBe(3);
+    expect(store.getState().patterns[0].synth[0]?.degree).toBe(7);
+
+    store.undo();
+    expect(store.getState().patterns[0].drums.kick[0]).toBe(2);
+
+    store.clearPatternScope(0, 'bass');
+    expect(store.getState().patterns[0].bass[0]).toBeNull();
+    expect(store.getState().patterns[0].drums.kick[0]).toBe(2);
+    expect(store.getState().patterns[0].synth[0]?.degree).toBe(7);
+
+    store.clearPatternScope(0, 'synth');
+    expect(store.getState().patterns[0].synth[0]).toBeNull();
+    expect(store.getState().patterns[0].drums.kick[0]).toBe(2);
+  });
 });

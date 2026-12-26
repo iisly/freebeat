@@ -257,11 +257,26 @@ export class Store {
     this.emit(true);
   }
 
-  clearPattern(idx: number): void {
+  clearPatternScope(idx: number, scope: 'drums' | 'bass' | 'synth' | 'all'): void {
     if (idx < 0 || idx >= PATTERNS) return;
     this.checkpoint();
-    this.state.patterns[idx] = createEmptyPattern();
+    const p = this.state.patterns[idx];
+    if (scope === 'all') {
+      this.state.patterns[idx] = createEmptyPattern();
+    } else if (scope === 'drums') {
+      for (const d of DRUM_TRACKS) {
+        p.drums[d] = new Array<DrumStep>(STEPS).fill(0);
+      }
+    } else if (scope === 'bass') {
+      p.bass = new Array<MelodicStep | null>(STEPS).fill(null);
+    } else {
+      p.synth = new Array<MelodicStep | null>(STEPS).fill(null);
+    }
     this.emit(true);
+  }
+
+  clearPattern(idx: number): void {
+    this.clearPatternScope(idx, 'all');
   }
 
   setDrumStep(

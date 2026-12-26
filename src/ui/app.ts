@@ -648,7 +648,8 @@ export class FreebeatApp {
     });
     this.clearBtn.addEventListener('click', () => {
       this.copyArmedFrom = null;
-      this.store.clearPattern(this.store.getState().activePattern);
+      const scope = this.activeTab === 'mix' ? 'all' : this.activeTab;
+      this.store.clearPatternScope(this.store.getState().activePattern, scope);
     });
 
     this.rootSelect.addEventListener('change', () => {
@@ -798,20 +799,20 @@ export class FreebeatApp {
     this.stageOctBtn.style.display = isMelodic ? '' : 'none';
 
     if (this.activeTab === 'drums') {
-      this.stageModeBtn.textContent = this.drumAccentMode ? 'ACC/OPN ON' : 'ACC/OPN';
+      this.stageModeBtn.textContent = 'ACC/OPN';
       this.stageModeBtn.classList.toggle('is-amber', this.drumAccentMode);
       this.stageHint.textContent = 'DRAG · HOLD=ACC';
     } else if (this.activeTab === 'bass') {
-      this.stageModeBtn.textContent = this.bassAccentMode ? 'ACCENT ON' : 'ACCENT';
+      this.stageModeBtn.textContent = 'ACCENT';
       this.stageModeBtn.classList.toggle('is-cyan', this.bassAccentMode);
-      this.stageTieBtn.textContent = this.bassTieMode ? 'TIE ON' : 'TIE';
+      this.stageTieBtn.textContent = 'TIE';
       this.stageTieBtn.classList.toggle('is-mint', this.bassTieMode);
       this.stageHint.textContent = 'DRAG=TIE';
       this.updateOctBtnLabel();
     } else if (this.activeTab === 'synth') {
-      this.stageModeBtn.textContent = this.synthChordMode ? 'CHORD ON' : 'CHORD';
+      this.stageModeBtn.textContent = 'CHORD';
       this.stageModeBtn.classList.toggle('is-amber', this.synthChordMode);
-      this.stageTieBtn.textContent = this.synthTieMode ? 'TIE ON' : 'TIE';
+      this.stageTieBtn.textContent = 'TIE';
       this.stageTieBtn.classList.toggle('is-mint', this.synthTieMode);
       this.stageHint.textContent = 'DRAG=TIE';
       this.updateOctBtnLabel();
