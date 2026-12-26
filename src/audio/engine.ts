@@ -1,5 +1,10 @@
 import { getChordMidis, midiToFreq, scaleDegreeToMidi } from '../music/scale';
-import { clampNextNoteTime, getStepSwingOffsetSec, stepDurationSec } from '../music/timing';
+import {
+  clampNextNoteTime,
+  getStepSwingOffsetSec,
+  getTiedRunLength,
+  stepDurationSec,
+} from '../music/timing';
 import {
   BASS_BASE_OCTAVE,
   STEPS,
@@ -53,14 +58,24 @@ export function schedulePatternStep(
   const c = pattern.drums.clap[stepIndex];
   if (c > 0) triggerClap(ctx, graph.trackInputs.clap, when, c === 2);
 
-  const bassNote = pattern.bass[stepIndex];
-  if (bassNote) {
+  const bassLen = getTiedRunLength(
+    pattern.bass,
+    stepIndex,
+    (prev, cur) => Boolean(cur.tie) && prev.degree === cur.degree && prev.accent === cur.accent,
+  );
+  if (bassLen > 0) {
+    const bassNote = pattern.bass[stepIndex]!;
     const midi = scaleDegreeToMidi(state.root, state.scale, bassNote.degree, BASS_BASE_OCTAVE);
-    triggerBass(ctx, graph.trackInputs.bass, when, midiToFreq(midi), bassNote.accent, stepDur);
+    triggerBass(ctx, graph.trackInputs.bass, when, midiToFreq(midi), bassNote.accent, stepDur, bassLen);
   }
 
-  const synthNote = pattern.synth[stepIndex];
-  if (synthNote) {
+  const synthLen = getTiedRunLength(
+    pattern.synth,
+    stepIndex,
+    (prev, cur) => Boolean(cur.tie) && prev.degree === cur.degree && prev.chord === cur.chord,
+  );
+  if (synthLen > 0) {
+    const synthNote = pattern.synth[stepIndex]!;
     const midis = synthNote.chord
       ? getChordMidis(state.root, state.scale, synthNote.degree, SYNTH_BASE_OCTAVE)
       : [scaleDegreeToMidi(state.root, state.scale, synthNote.degree, SYNTH_BASE_OCTAVE)];
@@ -71,6 +86,7 @@ export function schedulePatternStep(
       midis.map(midiToFreq),
       synthNote.chord,
       stepDur,
+      synthLen,
     );
   }
 }

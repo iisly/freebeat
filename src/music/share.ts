@@ -119,25 +119,25 @@ export function encodeStateToHash(state: ProjectState): string {
       }
     }
 
-    // Bass 16 bytes
+    // Bass 16 bytes (bits 0..5: degree+1, bit 6: tie, bit 7: accent)
     for (let s = 0; s < STEPS; s++) {
       const note = p.bass[s];
       if (!note) {
         bytes[offset++] = 0;
       } else {
-        const deg = (Math.trunc(clamp(note.degree, 0, 11)) + 1) & 0x7f;
-        bytes[offset++] = deg | (note.accent ? 0x80 : 0);
+        const deg = (Math.trunc(clamp(note.degree, 0, 11)) + 1) & 0x3f;
+        bytes[offset++] = deg | (note.tie ? 0x40 : 0) | (note.accent ? 0x80 : 0);
       }
     }
 
-    // Synth 16 bytes
+    // Synth 16 bytes (bits 0..5: degree+1, bit 6: tie, bit 7: chord)
     for (let s = 0; s < STEPS; s++) {
       const note = p.synth[s];
       if (!note) {
         bytes[offset++] = 0;
       } else {
-        const deg = (Math.trunc(clamp(note.degree, 0, 11)) + 1) & 0x7f;
-        bytes[offset++] = deg | (note.chord ? 0x80 : 0);
+        const deg = (Math.trunc(clamp(note.degree, 0, 11)) + 1) & 0x3f;
+        bytes[offset++] = deg | (note.tie ? 0x40 : 0) | (note.chord ? 0x80 : 0);
       }
     }
   }
@@ -163,15 +163,27 @@ function readPatterns(bytes: Uint8Array, startOffset: number, patternMask: numbe
       for (let s = 0; s < STEPS; s++) {
         const raw = bytes[offset++];
         if (raw !== 0) {
-          const degree = clamp((raw & 0x7f) - 1, 0, 11);
-          p.bass[s] = { degree, accent: (raw & 0x80) !== 0, chord: false };
+          const degree = clamp((raw & 0x3f) - 1, 0, 11);
+          const note: { degree: number; accent: boolean; chord: boolean; tie?: boolean } = {
+            degree,
+            accent: (raw & 0x80) !== 0,
+            chord: false,
+          };
+          if ((raw & 0x40) !== 0) note.tie = true;
+          p.bass[s] = note;
         }
       }
       for (let s = 0; s < STEPS; s++) {
         const raw = bytes[offset++];
         if (raw !== 0) {
-          const degree = clamp((raw & 0x7f) - 1, 0, 11);
-          p.synth[s] = { degree, accent: false, chord: (raw & 0x80) !== 0 };
+          const degree = clamp((raw & 0x3f) - 1, 0, 11);
+          const note: { degree: number; accent: boolean; chord: boolean; tie?: boolean } = {
+            degree,
+            accent: false,
+            chord: (raw & 0x80) !== 0,
+          };
+          if ((raw & 0x40) !== 0) note.tie = true;
+          p.synth[s] = note;
         }
       }
     }

@@ -69,6 +69,7 @@ export class FreebeatApp {
   // Persistent DOM references (single-mount, zero innerHTML regeneration)
   private powerLed!: HTMLElement;
   private presetSelect!: HTMLSelectElement;
+  private undoBtn!: HTMLButtonElement;
   private shareBtn!: HTMLButtonElement;
   private wavBtn!: HTMLButtonElement;
   private playBtn!: HTMLButtonElement;
@@ -94,6 +95,7 @@ export class FreebeatApp {
   private tabBtns = {} as Record<ViewTab, HTMLButtonElement>;
   private viewPanels = {} as Record<ViewTab, HTMLElement>;
   private stageModeBtn!: HTMLButtonElement;
+  private stageTieBtn!: HTMLButtonElement;
   private stageHint!: HTMLElement;
 
   private stepLeds: HTMLElement[] = [];
@@ -119,7 +121,9 @@ export class FreebeatApp {
   private activeTab: ViewTab = 'drums';
   private drumAccentMode = false;
   private bassAccentMode = false;
+  private bassTieMode = false;
   private synthChordMode = false;
+  private synthTieMode = false;
   private copyArmedFrom: number | null = null;
   private lastPlayheadStep = -1;
   private lastPlayingPattern = -1;
@@ -129,6 +133,8 @@ export class FreebeatApp {
   private paintActive = false;
   private paintTargetValue: DrumStep | boolean = 0;
   private paintTrack: DrumTrackId | 'bass' | 'synth' | null = null;
+  private paintLastDegree = -1;
+  private paintLastStep = -1;
   private longPressTimer: ReturnType<typeof setTimeout> | null = null;
   private longPressFired = false;
   private shareResetTimer: ReturnType<typeof setTimeout> | null = null;
@@ -170,6 +176,37 @@ export class FreebeatApp {
     customOpt.disabled = true;
     customOpt.hidden = true;
     this.presetSelect.append(customOpt);
+
+    this.undoBtn = el('button', 'po-btn po-icon-btn');
+    this.undoBtn.type = 'button';
+    this.undoBtn.setAttribute('aria-label', 'Undo');
+    this.undoBtn.title = 'Undo (Ctrl+Z)';
+    this.undoBtn.append(
+      createSvgIcon([
+        {
+          tag: 'polyline',
+          attrs: {
+            points: '9 14 4 9 9 4',
+            fill: 'none',
+            stroke: 'currentColor',
+            'stroke-width': '2',
+            'stroke-linecap': 'round',
+            'stroke-linejoin': 'round',
+          },
+        },
+        {
+          tag: 'path',
+          attrs: {
+            d: 'M20 20v-7a4 4 0 0 0-4-4H4',
+            fill: 'none',
+            stroke: 'currentColor',
+            'stroke-width': '2',
+            'stroke-linecap': 'round',
+            'stroke-linejoin': 'round',
+          },
+        },
+      ]),
+    );
 
     this.shareBtn = el('button', 'po-btn po-icon-btn');
     this.shareBtn.type = 'button';
@@ -243,7 +280,7 @@ export class FreebeatApp {
       ]),
     );
 
-    topbar.append(brand, this.presetSelect, this.shareBtn, this.wavBtn);
+    topbar.append(brand, this.presetSelect, this.undoBtn, this.shareBtn, this.wavBtn);
 
     // 2. Unified Transport + Scale Lock row
     const transport = el('section', 'po-transport');
@@ -343,10 +380,14 @@ export class FreebeatApp {
     // 5. Stage (playhead LEDs + 4 views)
     const stage = el('main', 'po-stage');
     const stageHead = el('div', 'po-stage-head');
+    const stageModes = el('div', 'po-stage-modes');
     this.stageHint = el('span', 'po-label', 'HOLD=ACC');
     this.stageModeBtn = el('button', 'po-btn po-mode-toggle', 'ACC');
     this.stageModeBtn.type = 'button';
-    stageHead.append(this.stageModeBtn, this.stageHint);
+    this.stageTieBtn = el('button', 'po-btn po-mode-toggle', 'TIE');
+    this.stageTieBtn.type = 'button';
+    stageModes.append(this.stageModeBtn, this.stageTieBtn);
+    stageHead.append(stageModes, this.stageHint);
 
     // Playhead LED bar
     const ledBar = el('div', 'po-grid-row po-led-bar');
@@ -559,6 +600,9 @@ export class FreebeatApp {
       this.store.loadPreset(this.presetSelect.value);
     });
 
+    this.undoBtn.addEventListener('click', () => {
+      this.store.undo();
+    });
     this.shareBtn.addEventListener('click', () => this.onShare());
     this.wavBtn.addEventListener('click', () => this.openWavDialog());
     this.wavCancelBtn.addEventListener('click', () => this.wavDialog.close('cancel'));
@@ -614,6 +658,12 @@ export class FreebeatApp {
       this.renderModeButton();
     });
 
+    this.stageTieBtn.addEventListener('click', () => {
+      if (this.activeTab === 'bass') this.bassTieMode = !this.bassTieMode;
+      else if (this.activeTab === 'synth') this.synthTieMode = !this.synthTieMode;
+      this.renderModeButton();
+    });
+
     // Pointer drag-painting on drums / bass / synth grids
     const grids = [this.viewPanels.drums, this.viewPanels.bass, this.viewPanels.synth];
     for (const grid of grids) {
@@ -626,10 +676,22 @@ export class FreebeatApp {
     window.addEventListener('pointercancel', () => this.onPointerUp());
 
     window.addEventListener('keydown', (e) => {
+      if (this.wavDialog.open) return;
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'SELECT')) return;
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) this.store.redo();
+        else this.store.undo();
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
+        e.preventDefault();
+        this.store.redo();
+        return;
+      }
       if (e.code === 'Space') {
-        if (this.wavDialog.open) return;
-        const target = e.target as HTMLElement | null;
-        if (target && (target.tagName === 'INPUT' || target.tagName === 'SELECT')) return;
         e.preventDefault();
         void this.togglePlay();
       }
@@ -665,8 +727,11 @@ export class FreebeatApp {
 
   private renderModeButton(): void {
     const show = this.activeTab !== 'mix';
+    const isMelodic = this.activeTab === 'bass' || this.activeTab === 'synth';
     this.stageModeBtn.style.visibility = show ? 'visible' : 'hidden';
     this.stageModeBtn.classList.remove('is-amber', 'is-cyan', 'is-active');
+    this.stageTieBtn.style.display = isMelodic ? '' : 'none';
+    this.stageTieBtn.classList.remove('is-mint');
 
     if (this.activeTab === 'drums') {
       this.stageModeBtn.textContent = this.drumAccentMode ? 'ACC/OPN ON' : 'ACC/OPN';
@@ -675,11 +740,15 @@ export class FreebeatApp {
     } else if (this.activeTab === 'bass') {
       this.stageModeBtn.textContent = this.bassAccentMode ? 'ACCENT ON' : 'ACCENT';
       this.stageModeBtn.classList.toggle('is-cyan', this.bassAccentMode);
-      this.stageHint.textContent = 'DRAG · HOLD=ACC';
+      this.stageTieBtn.textContent = this.bassTieMode ? 'TIE ON' : 'TIE';
+      this.stageTieBtn.classList.toggle('is-mint', this.bassTieMode);
+      this.stageHint.textContent = 'DRAG=TIE · HOLD=ACC';
     } else if (this.activeTab === 'synth') {
       this.stageModeBtn.textContent = this.synthChordMode ? 'CHORD ON' : 'CHORD';
       this.stageModeBtn.classList.toggle('is-amber', this.synthChordMode);
-      this.stageHint.textContent = 'HOLD=CHORD';
+      this.stageTieBtn.textContent = this.synthTieMode ? 'TIE ON' : 'TIE';
+      this.stageTieBtn.classList.toggle('is-mint', this.synthTieMode);
+      this.stageHint.textContent = 'DRAG=TIE · HOLD=CHD';
     } else {
       this.stageHint.textContent = 'LEVEL · MUTE';
     }
@@ -691,6 +760,7 @@ export class FreebeatApp {
     if (!target) return;
 
     e.preventDefault();
+    this.store.checkpoint();
     const state = this.store.getState();
     const patIdx = state.activePattern;
     const kind = target.dataset.kind;
@@ -701,6 +771,9 @@ export class FreebeatApp {
       clearTimeout(this.longPressTimer);
       this.longPressTimer = null;
     }
+
+    // Batch entire drag/tap edit gesture into a single Undo snapshot
+    this.store.checkpoint();
 
     if (kind === 'drum') {
       const track = target.dataset.track as DrumTrackId;
@@ -727,25 +800,47 @@ export class FreebeatApp {
 
     if (kind === 'bass' || kind === 'synth') {
       const degree = Number(target.dataset.degree);
-      const existing = kind === 'bass' ? state.patterns[patIdx].bass[step] : state.patterns[patIdx].synth[step];
+      const trackSteps = kind === 'bass' ? state.patterns[patIdx].bass : state.patterns[patIdx].synth;
+      const existing = trackSteps[step];
       const sameNote = existing !== null && existing.degree === degree;
+      const accent = kind === 'bass' ? this.bassAccentMode : false;
+      const chord = kind === 'synth' ? this.synthChordMode : false;
+      const tieMode = kind === 'bass' ? this.bassTieMode : this.synthTieMode;
+      const prev = step > 0 ? trackSteps[step - 1] : null;
+      const prevMatchesSame =
+        prev !== null &&
+        prev.degree === degree &&
+        (kind === 'bass' ? prev.accent === accent : prev.chord === chord);
 
       this.paintActive = true;
       this.paintTrack = kind;
-      this.paintTargetValue = !sameNote;
+      this.paintLastDegree = degree;
+      this.paintLastStep = step;
 
       if (sameNote) {
-        if (kind === 'bass') this.store.setBassStep(patIdx, step, null);
-        else this.store.setSynthStep(patIdx, step, null);
+        const prevMatchesExisting =
+          prev !== null &&
+          prev.degree === existing.degree &&
+          (kind === 'bass' ? prev.accent === existing.accent : prev.chord === existing.chord);
+        if (tieMode && prevMatchesExisting) {
+          this.paintTargetValue = true;
+          const toggled = { ...existing, tie: !existing.tie };
+          if (kind === 'bass') this.store.setBassStep(patIdx, step, toggled);
+          else this.store.setSynthStep(patIdx, step, toggled);
+        } else {
+          this.paintTargetValue = false;
+          if (kind === 'bass') this.store.setBassStep(patIdx, step, null);
+          else this.store.setSynthStep(patIdx, step, null);
+        }
       } else {
-        const note = {
-          degree,
-          accent: kind === 'bass' ? this.bassAccentMode : false,
-          chord: kind === 'synth' ? this.synthChordMode : false,
-        };
+        this.paintTargetValue = true;
+        const tie = tieMode && prevMatchesSame;
+        const note = { degree, accent, chord, tie };
         if (kind === 'bass') this.store.setBassStep(patIdx, step, note);
         else this.store.setSynthStep(patIdx, step, note);
-        void this.engine.previewNote(kind, degree, { accent: note.accent, chord: note.chord });
+        if (!tie) {
+          void this.engine.previewNote(kind, degree, { accent, chord });
+        }
       }
 
       if (kind === 'bass') {
@@ -793,17 +888,28 @@ export class FreebeatApp {
     } else if (cell.dataset.kind === this.paintTrack && (this.paintTrack === 'bass' || this.paintTrack === 'synth')) {
       const degree = Number(cell.dataset.degree);
       if (this.paintTargetValue === true) {
-        const note = {
-          degree,
-          accent: this.paintTrack === 'bass' ? this.bassAccentMode : false,
-          chord: this.paintTrack === 'synth' ? this.synthChordMode : false,
-        };
-        const current =
-          this.paintTrack === 'bass' ? state.patterns[patIdx].bass[step] : state.patterns[patIdx].synth[step];
-        if (!current || current.degree !== degree) {
-          if (this.paintTrack === 'bass') this.store.setBassStep(patIdx, step, note);
-          else this.store.setSynthStep(patIdx, step, note);
-        }
+        if (step === this.paintLastStep && degree === this.paintLastDegree) return;
+        const trackSteps =
+          this.paintTrack === 'bass' ? state.patterns[patIdx].bass : state.patterns[patIdx].synth;
+        const accent = this.paintTrack === 'bass' ? this.bassAccentMode : false;
+        const chord = this.paintTrack === 'synth' ? this.synthChordMode : false;
+        const tieMode = this.paintTrack === 'bass' ? this.bassTieMode : this.synthTieMode;
+        const prev = step > 0 ? trackSteps[step - 1] : null;
+        const prevMatchesSame =
+          prev !== null &&
+          prev.degree === degree &&
+          (this.paintTrack === 'bass' ? prev.accent === accent : prev.chord === chord);
+        // Horizontal rightward drag on the same pitch row automatically ties into a long note
+        const dragTie =
+          degree === this.paintLastDegree && step > this.paintLastStep && prevMatchesSame;
+        const tie = dragTie || (tieMode && prevMatchesSame);
+
+        const note = { degree, accent, chord, tie };
+        if (this.paintTrack === 'bass') this.store.setBassStep(patIdx, step, note);
+        else this.store.setSynthStep(patIdx, step, note);
+
+        this.paintLastDegree = degree;
+        this.paintLastStep = step;
       } else {
         if (this.paintTrack === 'bass') this.store.setBassStep(patIdx, step, null);
         else this.store.setSynthStep(patIdx, step, null);
@@ -824,6 +930,7 @@ export class FreebeatApp {
     const target = (e.target as HTMLElement | null)?.closest('[data-kind]') as HTMLElement | null;
     if (!target) return;
     e.preventDefault();
+    this.store.checkpoint();
     const state = this.store.getState();
     const patIdx = state.activePattern;
     const step = Number(target.dataset.step);
@@ -1003,6 +1110,7 @@ export class FreebeatApp {
 
   private renderState(state: ProjectState): void {
     // Top / transport
+    this.undoBtn.disabled = !this.store.canUndo();
     if (this.presetSelect.value !== state.presetId) {
       this.presetSelect.value = state.presetId;
     }
@@ -1059,11 +1167,28 @@ export class FreebeatApp {
     }
     for (let s = 0; s < STEPS; s++) {
       const note = pattern.bass[s];
+      const prev = s > 0 ? pattern.bass[s - 1] : null;
+      const next = s < STEPS - 1 ? pattern.bass[s + 1] : null;
+      const tieLeft =
+        note !== null &&
+        Boolean(note.tie) &&
+        prev !== null &&
+        prev.degree === note.degree &&
+        prev.accent === note.accent;
+      const tieRight =
+        note !== null &&
+        next !== null &&
+        Boolean(next.tie) &&
+        next.degree === note.degree &&
+        next.accent === note.accent;
       for (let d = 0; d < NOTE_ROWS; d++) {
         const cell = this.bassCells[d][s];
         const active = note !== null && note.degree === d;
         cell.classList.toggle('is-bass-on', active);
         cell.classList.toggle('is-accent', active && note.accent);
+        cell.classList.toggle('is-tie-left', active && tieLeft);
+        cell.classList.toggle('is-tie-right', active && tieRight);
+        cell.classList.toggle('is-beat-bridge', active && tieRight && s % 4 === 3);
       }
     }
 
@@ -1077,11 +1202,28 @@ export class FreebeatApp {
     }
     for (let s = 0; s < STEPS; s++) {
       const note = pattern.synth[s];
+      const prev = s > 0 ? pattern.synth[s - 1] : null;
+      const next = s < STEPS - 1 ? pattern.synth[s + 1] : null;
+      const tieLeft =
+        note !== null &&
+        Boolean(note.tie) &&
+        prev !== null &&
+        prev.degree === note.degree &&
+        prev.chord === note.chord;
+      const tieRight =
+        note !== null &&
+        next !== null &&
+        Boolean(next.tie) &&
+        next.degree === note.degree &&
+        next.chord === note.chord;
       for (let d = 0; d < NOTE_ROWS; d++) {
         const cell = this.synthCells[d][s];
         const active = note !== null && note.degree === d;
         cell.classList.toggle('is-synth-on', active);
         cell.classList.toggle('is-chord', active && note.chord);
+        cell.classList.toggle('is-tie-left', active && tieLeft);
+        cell.classList.toggle('is-tie-right', active && tieRight);
+        cell.classList.toggle('is-beat-bridge', active && tieRight && s % 4 === 3);
       }
     }
 

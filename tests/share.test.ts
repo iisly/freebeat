@@ -99,6 +99,33 @@ describe('share hash encoding', () => {
     expect(decoded!.patterns[0].synth[0]).toEqual({ degree: 1, accent: false, chord: true });
   });
 
+  it('preserves bass accents, synth chords, and explicit tie flags accurately', () => {
+    const state = getPresetById('clear').build();
+    state.patterns[1].drums.hat[3] = 2;
+    state.patterns[1].bass[0] = { degree: 5, accent: true, chord: false };
+    state.patterns[1].bass[1] = { degree: 5, accent: true, chord: false, tie: true };
+    state.patterns[1].synth[8] = { degree: 7, accent: false, chord: true };
+    state.patterns[1].synth[9] = { degree: 7, accent: false, chord: true, tie: true };
+
+    const decoded = decodeHashToState(encodeStateToHash(state));
+    expect(decoded).not.toBeNull();
+    expect(decoded!.patterns[1].drums.hat[3]).toBe(2);
+    expect(decoded!.patterns[1].bass[0]).toEqual({ degree: 5, accent: true, chord: false });
+    expect(decoded!.patterns[1].bass[1]).toEqual({
+      degree: 5,
+      accent: true,
+      chord: false,
+      tie: true,
+    });
+    expect(decoded!.patterns[1].synth[8]).toEqual({ degree: 7, accent: false, chord: true });
+    expect(decoded!.patterns[1].synth[9]).toEqual({
+      degree: 7,
+      accent: false,
+      chord: true,
+      tie: true,
+    });
+  });
+
   it('compactly encodes sparse/empty projects', () => {
     const clear = getPresetById('clear').build();
     const clearHash = encodeStateToHash(clear);

@@ -105,6 +105,9 @@ export class Store {
   private state: ProjectState;
   private listeners = new Set<StateListener>();
   private saveTimer: ReturnType<typeof setTimeout> | null = null;
+  private undoStack: ProjectState[] = [];
+  private redoStack: ProjectState[] = [];
+  private readonly maxHistory = 40;
 
   constructor() {
     this.state = loadInitialState();
@@ -112,6 +115,39 @@ export class Store {
 
   getState(): ProjectState {
     return this.state;
+  }
+
+  /** Captures a snapshot for Undo (call once before a drag gesture or discrete edit) */
+  checkpoint(): void {
+    this.undoStack.push(cloneState(this.state));
+    if (this.undoStack.length > this.maxHistory) {
+      this.undoStack.shift();
+    }
+    this.redoStack.length = 0;
+  }
+
+  canUndo(): boolean {
+    return this.undoStack.length > 0;
+  }
+
+  canRedo(): boolean {
+    return this.redoStack.length > 0;
+  }
+
+  undo(): boolean {
+    if (this.undoStack.length === 0) return false;
+    this.redoStack.push(cloneState(this.state));
+    this.state = this.undoStack.pop()!;
+    this.emit();
+    return true;
+  }
+
+  redo(): boolean {
+    if (this.redoStack.length === 0) return false;
+    this.undoStack.push(cloneState(this.state));
+    this.state = this.redoStack.pop()!;
+    this.emit();
+    return true;
   }
 
   subscribe(listener: StateListener): () => void {
@@ -161,12 +197,14 @@ export class Store {
   setRoot(root: number): void {
     const next = ((Math.trunc(root) % 12) + 12) % 12;
     if (this.state.root === next) return;
+    this.checkpoint();
     this.state.root = next;
     this.emit();
   }
 
   setScale(scale: ScaleId): void {
     if (this.state.scale === scale) return;
+    this.checkpoint();
     this.state.scale = scale;
     this.emit();
   }
@@ -186,6 +224,7 @@ export class Store {
 
   setBarCount(nextCount: BarLength): void {
     if (!isValidBarLength(nextCount) || this.state.barCount === nextCount) return;
+    this.checkpoint();
     const prevCount = this.state.barCount;
     if (nextCount > prevCount) {
       const existingHasContent = this.state.patterns
@@ -212,6 +251,7 @@ export class Store {
 
   copyPattern(fromIdx: number, toIdx: number): void {
     if (fromIdx < 0 || fromIdx >= PATTERNS || toIdx < 0 || toIdx >= PATTERNS) return;
+    this.checkpoint();
     this.state.patterns[toIdx] = clonePattern(this.state.patterns[fromIdx]);
     this.state.activePattern = toIdx;
     this.emit(true);
@@ -219,6 +259,7 @@ export class Store {
 
   clearPattern(idx: number): void {
     if (idx < 0 || idx >= PATTERNS) return;
+    this.checkpoint();
     this.state.patterns[idx] = createEmptyPattern();
     this.emit(true);
   }
@@ -239,14 +280,32 @@ export class Store {
   setBassStep(patternIdx: number, step: number, value: MelodicStep | null): void {
     const p = this.state.patterns[patternIdx];
     if (!p || step < 0 || step >= STEPS) return;
-    p.bass[step] = value ? { ...value, chord: false } : null;
+    if (value) {
+      const next: MelodicStep = { degree: value.degree, accent: value.accent, chord: false };
+      if (value.tie) next.tie = true;
+      p.bass[step] = next;
+    } else {
+      p.bass[step] = null;
+      if (step + 1 < STEPS && p.bass[step + 1]?.tie) {
+        delete p.bass[step + 1]!.tie;
+      }
+    }
     this.emit(true);
   }
 
   setSynthStep(patternIdx: number, step: number, value: MelodicStep | null): void {
     const p = this.state.patterns[patternIdx];
     if (!p || step < 0 || step >= STEPS) return;
-    p.synth[step] = value ? { ...value, accent: false } : null;
+    if (value) {
+      const next: MelodicStep = { degree: value.degree, accent: false, chord: value.chord };
+      if (value.tie) next.tie = true;
+      p.synth[step] = next;
+    } else {
+      p.synth[step] = null;
+      if (step + 1 < STEPS && p.synth[step + 1]?.tie) {
+        delete p.synth[step + 1]!.tie;
+      }
+    }
     this.emit(true);
   }
 
@@ -270,6 +329,7 @@ export class Store {
   }
 
   loadPreset(presetId: string): void {
+    this.checkpoint();
     const next = getPresetById(presetId).build();
     this.state = next;
     this.emit();
@@ -278,6 +338,7 @@ export class Store {
   applyHashState(hash: string): boolean {
     const decoded = decodeHashToState(hash);
     if (!decoded) return false;
+    this.checkpoint();
     this.state = decoded;
     this.emit();
     return true;

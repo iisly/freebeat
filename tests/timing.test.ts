@@ -3,6 +3,7 @@ import {
   clampNextNoteTime,
   computeTapTempo,
   getStepSwingOffsetSec,
+  getTiedRunLength,
   MAX_BPM,
   MIN_BPM,
   stepDurationSec,
@@ -44,5 +45,44 @@ describe('timing', () => {
     // Clamps to 60..200
     expect(computeTapTempo([0, 200])).toBe(200);
     expect(computeTapTempo([0, 1500])).toBe(60);
+  });
+
+  it('computes tied note run lengths using explicit tie flags', () => {
+    type Step = { d: number; c: boolean; tie?: boolean } | null;
+    const isTied = (
+      prev: { d: number; c: boolean; tie?: boolean },
+      cur: { d: number; c: boolean; tie?: boolean },
+    ) => Boolean(cur.tie) && prev.d === cur.d && prev.c === cur.c;
+
+    // Untied repeated notes re-trigger individually (16th-note staccato)
+    const repeated: Step[] = [
+      { d: 1, c: false },
+      { d: 1, c: false },
+      { d: 1, c: false },
+      { d: 1, c: false },
+    ];
+    expect(repeated.map((_, i) => getTiedRunLength(repeated, i, isTied))).toEqual([1, 1, 1, 1]);
+
+    // Explicitly tied run sustains as one quarter note
+    const tied: Step[] = [
+      { d: 1, c: true },
+      { d: 1, c: true, tie: true },
+      { d: 1, c: true, tie: true },
+      { d: 1, c: true, tie: true },
+    ];
+    expect(tied.map((_, i) => getTiedRunLength(tied, i, isTied))).toEqual([4, 0, 0, 0]);
+
+    // Mixed tie: two 8th notes on the same pitch + orphan tie after rest
+    const mixed: Step[] = [
+      { d: 4, c: false },
+      { d: 4, c: false, tie: true },
+      { d: 4, c: false },
+      { d: 4, c: false, tie: true },
+      null,
+      { d: 5, c: false, tie: true },
+    ];
+    expect(mixed.map((_, i) => getTiedRunLength(mixed, i, isTied))).toEqual([2, 0, 2, 0, 0, 1]);
+    expect(getTiedRunLength(mixed, -1, isTied)).toBe(0);
+    expect(getTiedRunLength(mixed, 99, isTied)).toBe(0);
   });
 });

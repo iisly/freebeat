@@ -72,3 +72,32 @@ export function computeTapTempo(timestampsMs: number[]): number | null {
 
   return Math.round(clamp(60000 / avgMs, MIN_BPM, MAX_BPM));
 }
+
+/**
+ * Returns the length (in steps) of a tied note run starting at stepIndex.
+ * Returns 0 if the step is empty or continues the previous step via isTiedContinuation.
+ */
+export function getTiedRunLength<T>(
+  steps: readonly (T | null)[],
+  stepIndex: number,
+  isTiedContinuation: (prev: T, cur: T) => boolean,
+): number {
+  if (stepIndex < 0 || stepIndex >= steps.length) return 0;
+  const cur = steps[stepIndex];
+  if (cur === null) return 0;
+
+  if (stepIndex > 0) {
+    const prev = steps[stepIndex - 1];
+    if (prev !== null && isTiedContinuation(prev, cur)) return 0;
+  }
+
+  let len = 1;
+  let tail = cur;
+  while (stepIndex + len < steps.length) {
+    const next = steps[stepIndex + len];
+    if (next === null || !isTiedContinuation(tail, next)) break;
+    tail = next;
+    len++;
+  }
+  return len;
+}

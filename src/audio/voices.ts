@@ -375,7 +375,7 @@ export function triggerClap(
   noise.stop(endTime);
 }
 
-/** 5. Monophonic synth bass: sub triangle + filtered saw pluck */
+/** 5. Monophonic synth bass: fundamental triangle + filtered saw pluck / legato sustain */
 export function triggerBass(
   ctx: BaseAudioContext,
   dest: AudioNode,
@@ -383,15 +383,13 @@ export function triggerBass(
   freq: number,
   accent: boolean,
   stepDur: number,
+  tieSteps = 1,
 ): void {
   const saw = ctx.createOscillator();
   const sub = ctx.createOscillator();
   const filter = ctx.createBiquadFilter();
   const amp = createZeroGain(ctx);
   const subMix = createZeroGain(ctx);
-
-  const noteLen = Math.max(0.11, Math.min(0.45, stepDur * (accent ? 1.5 : 1.15)));
-  const endTime = time + noteLen + 0.04;
 
   saw.type = 'sawtooth';
   saw.frequency.setValueAtTime(freq, time);
@@ -405,14 +403,42 @@ export function triggerBass(
   filter.Q.value = accent ? 5.2 : 2.6;
   const peakCutoff = accent ? Math.min(2600, freq * 14) : Math.min(1200, freq * 7);
   const baseCutoff = Math.max(120, freq * 2.1);
-  filter.frequency.setValueAtTime(baseCutoff, time);
-  filter.frequency.linearRampToValueAtTime(peakCutoff, time + 0.008);
-  filter.frequency.exponentialRampToValueAtTime(baseCutoff, time + noteLen);
 
-  amp.gain.setValueAtTime(0, time);
-  amp.gain.linearRampToValueAtTime(accent ? 0.58 : 0.44, time + 0.006);
-  amp.gain.exponentialRampToValueAtTime(0.001, time + noteLen);
-  amp.gain.linearRampToValueAtTime(0, time + noteLen + 0.02);
+  let endTime: number;
+  if (tieSteps > 1) {
+    const gateSec = tieSteps * stepDur;
+    const attackSec = 0.008;
+    const decayEnd = time + Math.min(0.1, gateSec * 0.35);
+    const releaseStart = time + Math.max(attackSec + 0.02, gateSec - 0.015);
+    const releaseEnd = releaseStart + 0.06;
+    endTime = releaseEnd + 0.025;
+
+    const peak = accent ? 0.56 : 0.44;
+    const sustain = peak * 0.76;
+    const sustainCutoff = Math.max(160, freq * 2.8);
+
+    filter.frequency.setValueAtTime(baseCutoff, time);
+    filter.frequency.linearRampToValueAtTime(peakCutoff, time + 0.008);
+    filter.frequency.exponentialRampToValueAtTime(sustainCutoff, time + Math.min(0.14, gateSec * 0.6));
+
+    amp.gain.setValueAtTime(0, time);
+    amp.gain.linearRampToValueAtTime(peak, time + attackSec);
+    amp.gain.linearRampToValueAtTime(sustain, decayEnd);
+    amp.gain.setValueAtTime(sustain, releaseStart);
+    amp.gain.linearRampToValueAtTime(0, releaseEnd);
+  } else {
+    const noteLen = Math.max(0.11, Math.min(0.45, stepDur * (accent ? 1.5 : 1.15)));
+    endTime = time + noteLen + 0.04;
+
+    filter.frequency.setValueAtTime(baseCutoff, time);
+    filter.frequency.linearRampToValueAtTime(peakCutoff, time + 0.008);
+    filter.frequency.exponentialRampToValueAtTime(baseCutoff, time + noteLen);
+
+    amp.gain.setValueAtTime(0, time);
+    amp.gain.linearRampToValueAtTime(accent ? 0.58 : 0.44, time + 0.006);
+    amp.gain.exponentialRampToValueAtTime(0.001, time + noteLen);
+    amp.gain.linearRampToValueAtTime(0, time + noteLen + 0.02);
+  }
 
   saw.connect(filter);
   sub.connect(subMix);
@@ -430,7 +456,7 @@ export function triggerBass(
   sub.stop(endTime);
 }
 
-/** 6. Polyphonic / lead synth: detuned warm oscillators through soft lowpass */
+/** 6. Polyphonic / lead synth: detuned warm oscillators with optional legato sustain */
 export function triggerSynth(
   ctx: BaseAudioContext,
   dest: AudioNode,
@@ -438,24 +464,51 @@ export function triggerSynth(
   freqs: number[],
   isChord: boolean,
   stepDur: number,
+  tieSteps = 1,
 ): void {
   if (freqs.length === 0) return;
 
   const filter = ctx.createBiquadFilter();
   const amp = createZeroGain(ctx);
-  const noteLen = Math.max(0.14, Math.min(0.65, stepDur * (isChord ? 2.1 : 1.4)));
-  const endTime = time + noteLen + 0.05;
+  const voiceScale = isChord ? 0.16 : 0.24;
+  const peak = voiceScale * Math.min(freqs.length, 3);
 
   filter.type = 'lowpass';
   filter.Q.value = isChord ? 1.4 : 2.2;
-  filter.frequency.setValueAtTime(isChord ? 2400 : 3200, time);
-  filter.frequency.exponentialRampToValueAtTime(isChord ? 950 : 1200, time + noteLen);
 
-  const voiceScale = isChord ? 0.16 : 0.24;
-  amp.gain.setValueAtTime(0, time);
-  amp.gain.linearRampToValueAtTime(voiceScale * Math.min(freqs.length, 3), time + 0.01);
-  amp.gain.exponentialRampToValueAtTime(0.001, time + noteLen);
-  amp.gain.linearRampToValueAtTime(0, time + noteLen + 0.03);
+  let endTime: number;
+  if (tieSteps > 1) {
+    const gateSec = tieSteps * stepDur;
+    const attackSec = 0.014;
+    const decayEnd = time + Math.min(0.12, gateSec * 0.35);
+    const releaseStart = time + Math.max(attackSec + 0.02, gateSec - 0.015);
+    const releaseEnd = releaseStart + 0.095;
+    endTime = releaseEnd + 0.03;
+
+    const sustain = peak * 0.8;
+    filter.frequency.setValueAtTime(isChord ? 2500 : 3400, time);
+    filter.frequency.exponentialRampToValueAtTime(
+      isChord ? 1300 : 1750,
+      time + Math.min(0.18, gateSec * 0.55),
+    );
+
+    amp.gain.setValueAtTime(0, time);
+    amp.gain.linearRampToValueAtTime(peak, time + attackSec);
+    amp.gain.linearRampToValueAtTime(sustain, decayEnd);
+    amp.gain.setValueAtTime(sustain, releaseStart);
+    amp.gain.linearRampToValueAtTime(0, releaseEnd);
+  } else {
+    const noteLen = Math.max(0.14, Math.min(0.65, stepDur * (isChord ? 2.1 : 1.4)));
+    endTime = time + noteLen + 0.05;
+
+    filter.frequency.setValueAtTime(isChord ? 2400 : 3200, time);
+    filter.frequency.exponentialRampToValueAtTime(isChord ? 950 : 1200, time + noteLen);
+
+    amp.gain.setValueAtTime(0, time);
+    amp.gain.linearRampToValueAtTime(peak, time + 0.01);
+    amp.gain.exponentialRampToValueAtTime(0.001, time + noteLen);
+    amp.gain.linearRampToValueAtTime(0, time + noteLen + 0.03);
+  }
 
   filter.connect(amp);
   amp.connect(dest);

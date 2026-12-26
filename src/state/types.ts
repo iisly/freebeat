@@ -24,6 +24,8 @@ export interface MelodicStep {
   accent: boolean;
   /** Play a scale-locked triad (used by Synth) */
   chord: boolean;
+  /** Legato tie: continues previous matching step without re-triggering */
+  tie?: boolean;
 }
 
 export interface PatternData {
