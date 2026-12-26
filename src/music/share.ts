@@ -1,6 +1,7 @@
 import {
   ALL_TRACKS,
   DRUM_TRACKS,
+  NOTE_ROWS,
   PATTERNS,
   SCALES,
   STEPS,
@@ -125,7 +126,7 @@ export function encodeStateToHash(state: ProjectState): string {
       if (!note) {
         bytes[offset++] = 0;
       } else {
-        const deg = (Math.trunc(clamp(note.degree, 0, 11)) + 1) & 0x3f;
+        const deg = (Math.trunc(clamp(note.degree, 0, NOTE_ROWS - 1)) + 1) & 0x3f;
         bytes[offset++] = deg | (note.tie ? 0x40 : 0) | (note.accent ? 0x80 : 0);
       }
     }
@@ -136,7 +137,7 @@ export function encodeStateToHash(state: ProjectState): string {
       if (!note) {
         bytes[offset++] = 0;
       } else {
-        const deg = (Math.trunc(clamp(note.degree, 0, 11)) + 1) & 0x3f;
+        const deg = (Math.trunc(clamp(note.degree, 0, NOTE_ROWS - 1)) + 1) & 0x3f;
         bytes[offset++] = deg | (note.tie ? 0x40 : 0) | (note.chord ? 0x80 : 0);
       }
     }
@@ -163,7 +164,7 @@ function readPatterns(bytes: Uint8Array, startOffset: number, patternMask: numbe
       for (let s = 0; s < STEPS; s++) {
         const raw = bytes[offset++];
         if (raw !== 0) {
-          const degree = clamp((raw & 0x3f) - 1, 0, 11);
+          const degree = clamp((raw & 0x3f) - 1, 0, NOTE_ROWS - 1);
           const note: { degree: number; accent: boolean; chord: boolean; tie?: boolean } = {
             degree,
             accent: (raw & 0x80) !== 0,
@@ -176,7 +177,7 @@ function readPatterns(bytes: Uint8Array, startOffset: number, patternMask: numbe
       for (let s = 0; s < STEPS; s++) {
         const raw = bytes[offset++];
         if (raw !== 0) {
-          const degree = clamp((raw & 0x3f) - 1, 0, 11);
+          const degree = clamp((raw & 0x3f) - 1, 0, NOTE_ROWS - 1);
           const note: { degree: number; accent: boolean; chord: boolean; tie?: boolean } = {
             degree,
             accent: false,

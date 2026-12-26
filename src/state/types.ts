@@ -1,6 +1,6 @@
 export const STEPS = 16;
 export const PATTERNS = 16;
-export const NOTE_ROWS = 12;
+export const NOTE_ROWS = 24;
 
 export const BAR_LENGTHS = [4, 8, 16] as const;
 export type BarLength = (typeof BAR_LENGTHS)[number];
@@ -18,7 +18,7 @@ export type ScaleId = (typeof SCALES)[number];
 export type DrumStep = 0 | 1 | 2;
 
 export interface MelodicStep {
-  /** Scale degree index 0..11 */
+  /** Scale degree index 0..23 */
   degree: number;
   /** Punchy accent (used by Bass) */
   accent: boolean;

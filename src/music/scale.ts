@@ -82,7 +82,7 @@ export function getScaleRowLabels(
   root: number,
   scale: ScaleId,
   baseOctave: number,
-  count = 12,
+  count = 24,
 ): ScaleRowLabel[] {
   const rows: ScaleRowLabel[] = [];
   for (let degree = 0; degree < count; degree++) {

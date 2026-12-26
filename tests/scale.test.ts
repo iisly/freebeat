@@ -43,10 +43,16 @@ describe('scale', () => {
     expect(getChordMidis(0, 'chromatic', 0, 4)).toEqual([60, 63, 67]);
   });
 
-  it('returns requested row label count starting at root degree', () => {
+  it('returns requested row label count starting at root degree (including 2 full chromatic octaves)', () => {
     const rows = getScaleRowLabels(0, 'minor', 2, 12);
     expect(rows).toHaveLength(12);
     expect(rows[0].label).toBe('C2');
     expect(rows[7].label).toBe('C3');
+
+    const chrom24 = getScaleRowLabels(0, 'chromatic', 4, 24);
+    expect(chrom24).toHaveLength(24);
+    expect(chrom24[0].label).toBe('C4');
+    expect(chrom24[12].label).toBe('C5');
+    expect(chrom24[23].label).toBe('B5');
   });
 });

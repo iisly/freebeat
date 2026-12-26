@@ -96,6 +96,7 @@ export class FreebeatApp {
   private viewPanels = {} as Record<ViewTab, HTMLElement>;
   private stageModeBtn!: HTMLButtonElement;
   private stageTieBtn!: HTMLButtonElement;
+  private stageOctBtn!: HTMLButtonElement;
   private stageHint!: HTMLElement;
 
   private stepLeds: HTMLElement[] = [];
@@ -386,7 +387,10 @@ export class FreebeatApp {
     this.stageModeBtn.type = 'button';
     this.stageTieBtn = el('button', 'po-btn po-mode-toggle', 'TIE');
     this.stageTieBtn.type = 'button';
-    stageModes.append(this.stageModeBtn, this.stageTieBtn);
+    this.stageOctBtn = el('button', 'po-btn po-mode-toggle', 'LO');
+    this.stageOctBtn.type = 'button';
+    this.stageOctBtn.title = 'Jump octave';
+    stageModes.append(this.stageModeBtn, this.stageTieBtn, this.stageOctBtn);
     stageHead.append(stageModes, this.stageHint);
 
     // Playhead LED bar
@@ -598,6 +602,9 @@ export class FreebeatApp {
     this.presetSelect.addEventListener('change', () => {
       this.copyArmedFrom = null;
       this.store.loadPreset(this.presetSelect.value);
+      if (this.activeTab === 'bass' || this.activeTab === 'synth') {
+        this.autoCenterRoll(this.activeTab);
+      }
     });
 
     this.undoBtn.addEventListener('click', () => {
@@ -664,6 +671,18 @@ export class FreebeatApp {
       this.renderModeButton();
     });
 
+    this.stageOctBtn.addEventListener('click', () => {
+      if (this.activeTab !== 'bass' && this.activeTab !== 'synth') return;
+      const panel = this.viewPanels[this.activeTab];
+      const maxScroll = Math.max(0, panel.scrollHeight - panel.clientHeight);
+      const isNearTop = panel.scrollTop < maxScroll * 0.5;
+      panel.scrollTop = isNearTop ? maxScroll : 0;
+      this.updateOctBtnLabel();
+    });
+
+    this.viewPanels.bass.addEventListener('scroll', () => this.updateOctBtnLabel(), { passive: true });
+    this.viewPanels.synth.addEventListener('scroll', () => this.updateOctBtnLabel(), { passive: true });
+
     // Pointer drag-painting on drums / bass / synth grids
     const grids = [this.viewPanels.drums, this.viewPanels.bass, this.viewPanels.synth];
     for (const grid of grids) {
@@ -699,7 +718,11 @@ export class FreebeatApp {
 
     window.addEventListener('hashchange', () => {
       if (window.location.hash) {
-        this.store.applyHashState(window.location.hash);
+        if (this.store.applyHashState(window.location.hash)) {
+          if (this.activeTab === 'bass' || this.activeTab === 'synth') {
+            this.autoCenterRoll(this.activeTab);
+          }
+        }
       }
     });
   }
@@ -723,6 +746,46 @@ export class FreebeatApp {
     });
     this.renderModeButton();
     this.renderState(this.store.getState());
+    if (tab === 'bass' || tab === 'synth') {
+      this.autoCenterRoll(tab);
+    }
+  }
+
+  private autoCenterRoll(track: 'bass' | 'synth'): void {
+    const panel = this.viewPanels[track];
+    const maxScroll = panel.scrollHeight - panel.clientHeight;
+    if (maxScroll <= 0) {
+      this.updateOctBtnLabel();
+      return;
+    }
+    const state = this.store.getState();
+    const steps = state.patterns[state.activePattern][track];
+    let sum = 0;
+    let count = 0;
+    for (const n of steps) {
+      if (n !== null) {
+        sum += n.degree;
+        count++;
+      }
+    }
+    if (count === 0) {
+      // Default to lower octave (degrees 0..11) for empty rolls
+      panel.scrollTop = maxScroll;
+    } else {
+      const avgDeg = sum / count;
+      const ratioFromTop = 1 - avgDeg / (NOTE_ROWS - 1);
+      const target = ratioFromTop * panel.scrollHeight - panel.clientHeight / 2;
+      panel.scrollTop = Math.max(0, Math.min(maxScroll, target));
+    }
+    this.updateOctBtnLabel();
+  }
+
+  private updateOctBtnLabel(): void {
+    if (this.activeTab !== 'bass' && this.activeTab !== 'synth') return;
+    const panel = this.viewPanels[this.activeTab];
+    const maxScroll = Math.max(0, panel.scrollHeight - panel.clientHeight);
+    const isNearTop = panel.scrollTop < maxScroll * 0.5;
+    this.stageOctBtn.textContent = isNearTop ? 'OCT ↓' : 'OCT ↑';
   }
 
   private renderModeButton(): void {
@@ -732,6 +795,7 @@ export class FreebeatApp {
     this.stageModeBtn.classList.remove('is-amber', 'is-cyan', 'is-active');
     this.stageTieBtn.style.display = isMelodic ? '' : 'none';
     this.stageTieBtn.classList.remove('is-mint');
+    this.stageOctBtn.style.display = isMelodic ? '' : 'none';
 
     if (this.activeTab === 'drums') {
       this.stageModeBtn.textContent = this.drumAccentMode ? 'ACC/OPN ON' : 'ACC/OPN';
@@ -742,13 +806,15 @@ export class FreebeatApp {
       this.stageModeBtn.classList.toggle('is-cyan', this.bassAccentMode);
       this.stageTieBtn.textContent = this.bassTieMode ? 'TIE ON' : 'TIE';
       this.stageTieBtn.classList.toggle('is-mint', this.bassTieMode);
-      this.stageHint.textContent = 'DRAG=TIE · HOLD=ACC';
+      this.stageHint.textContent = 'DRAG=TIE';
+      this.updateOctBtnLabel();
     } else if (this.activeTab === 'synth') {
       this.stageModeBtn.textContent = this.synthChordMode ? 'CHORD ON' : 'CHORD';
       this.stageModeBtn.classList.toggle('is-amber', this.synthChordMode);
       this.stageTieBtn.textContent = this.synthTieMode ? 'TIE ON' : 'TIE';
       this.stageTieBtn.classList.toggle('is-mint', this.synthTieMode);
-      this.stageHint.textContent = 'DRAG=TIE · HOLD=CHD';
+      this.stageHint.textContent = 'DRAG=TIE';
+      this.updateOctBtnLabel();
     } else {
       this.stageHint.textContent = 'LEVEL · MUTE';
     }

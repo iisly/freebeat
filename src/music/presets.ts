@@ -1,6 +1,7 @@
 import {
   ALL_TRACKS,
   DRUM_TRACKS,
+  NOTE_ROWS,
   PATTERNS,
   STEPS,
   type BarLength,
@@ -76,7 +77,7 @@ function parseDrums(pattern: string): DrumStep[] {
 function makeMelodic(entries: Array<[number, number, boolean?, boolean?]>): (MelodicStep | null)[] {
   const out = new Array<MelodicStep | null>(STEPS).fill(null);
   for (const [step, degree, accent = false, chord = false] of entries) {
-    if (step >= 0 && step < STEPS && degree >= 0 && degree < 12) {
+    if (step >= 0 && step < STEPS && degree >= 0 && degree < NOTE_ROWS) {
       out[step] = { degree, accent, chord };
     }
   }

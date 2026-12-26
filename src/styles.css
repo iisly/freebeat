@@ -688,9 +688,18 @@ body {
   box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.85);
 }
 
-/* Piano roll (Bass / Synth) */
+/* Piano roll (Bass / Synth — 24 rows, 2 full octaves, scrollable) */
 .po-roll {
   gap: 2px;
+  max-height: 296px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  scrollbar-width: none;
+}
+
+.po-roll::-webkit-scrollbar {
+  display: none;
 }
 
 .po-roll-row {
@@ -701,6 +710,7 @@ body {
   min-height: 22px;
   font-size: 9px;
   border-radius: 3px;
+  touch-action: pan-y;
 }
 
 .po-note {
