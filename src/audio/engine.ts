@@ -2,6 +2,7 @@ import { getChordMidis, midiToFreq, scaleDegreeToMidi } from '../music/scale';
 import {
   clampNextNoteTime,
   getStepSwingOffsetSec,
+  getTiedGateDurationSec,
   getTiedRunLength,
   stepDurationSec,
 } from '../music/timing';
@@ -74,7 +75,20 @@ export function schedulePatternStep(
   if (bassLen > 0) {
     const bassNote = pattern.bass[stepIndex]!;
     const midi = scaleDegreeToMidi(state.root, state.scale, bassNote.degree, BASS_BASE_OCTAVE);
-    triggerBass(ctx, graph.trackInputs.bass, when, midiToFreq(midi), bassNote.accent, stepDur, bassLen);
+    const gateSec =
+      bassLen > 1
+        ? getTiedGateDurationSec(stepIndex, bassLen, state.bpm, state.swing)
+        : stepDur;
+    triggerBass(
+      ctx,
+      graph.trackInputs.bass,
+      when,
+      midiToFreq(midi),
+      bassNote.accent,
+      stepDur,
+      bassLen,
+      gateSec,
+    );
   }
 
   const synthLen = getTiedRunLength(
@@ -87,6 +101,10 @@ export function schedulePatternStep(
     const midis = synthNote.chord
       ? getChordMidis(state.root, state.scale, synthNote.degree, SYNTH_BASE_OCTAVE)
       : [scaleDegreeToMidi(state.root, state.scale, synthNote.degree, SYNTH_BASE_OCTAVE)];
+    const gateSec =
+      synthLen > 1
+        ? getTiedGateDurationSec(stepIndex, synthLen, state.bpm, state.swing)
+        : stepDur;
     triggerSynth(
       ctx,
       graph.trackInputs.synth,
@@ -95,6 +113,7 @@ export function schedulePatternStep(
       synthNote.chord,
       stepDur,
       synthLen,
+      gateSec,
     );
   }
 }
@@ -104,6 +123,7 @@ export class AudioEngine {
   private graph: MasterGraph | null = null;
   private stateGetter: () => ProjectState;
   private playing = false;
+  private startToken = 0;
   private timerId: ReturnType<typeof setInterval> | null = null;
   private nextStepTime = 0;
   private currentStep = 0;
@@ -201,7 +221,9 @@ export class AudioEngine {
     const ctx = this.ensureContext();
     if (!ctx || !this.graph) return;
 
+    const token = ++this.startToken;
     await this.ensureRunning();
+    if (token !== this.startToken) return;
     this.playing = true;
 
     const state = this.stateGetter();
@@ -215,11 +237,15 @@ export class AudioEngine {
     this.visualQueue = [];
     this.lastVisual = null;
 
+    if (this.timerId !== null) {
+      clearInterval(this.timerId);
+    }
     this.timerId = setInterval(() => this.schedulerTick(), 25);
     void this.acquireWakeLock();
   }
 
   stop(): void {
+    this.startToken++;
     if (this.timerId !== null) {
       clearInterval(this.timerId);
       this.timerId = null;

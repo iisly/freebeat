@@ -86,7 +86,7 @@ export async function renderProjectToWav(
 
   const stepDur = stepDurationSec(state.bpm);
   const musicDuration = sequence.length * STEPS * stepDur;
-  const tailSec = 1.2;
+  const tailSec = 1.8;
   const totalDuration = musicDuration + tailSec;
   const totalSamples = Math.ceil(totalDuration * sampleRate);
 

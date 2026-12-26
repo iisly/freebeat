@@ -136,6 +136,9 @@ export class FreebeatApp {
   private paintTrack: DrumTrackId | 'bass' | 'synth' | null = null;
   private paintLastDegree = -1;
   private paintLastStep = -1;
+  private paintStartX = 0;
+  private paintStartY = 0;
+  private paintMoved = false;
   private longPressTimer: ReturnType<typeof setTimeout> | null = null;
   private longPressFired = false;
 
@@ -726,6 +729,16 @@ export class FreebeatApp {
         }
       }
     });
+
+    window.addEventListener('pageshow', () => {
+      if (!this.engine.isPlaying()) {
+        this.stopRaf();
+        this.clearPlayhead();
+        this.playBtn.setAttribute('aria-label', 'Play');
+        this.playBtn.classList.remove('is-playing');
+        this.powerLed.classList.remove('is-playing');
+      }
+    });
   }
 
   private onPatternClick(idx: number): void {
@@ -827,12 +840,14 @@ export class FreebeatApp {
     if (!target) return;
 
     e.preventDefault();
-    this.store.checkpoint();
     const state = this.store.getState();
     const patIdx = state.activePattern;
     const kind = target.dataset.kind;
     const step = Number(target.dataset.step);
     this.longPressFired = false;
+    this.paintStartX = e.clientX;
+    this.paintStartY = e.clientY;
+    this.paintMoved = false;
 
     if (this.longPressTimer !== null) {
       clearTimeout(this.longPressTimer);
@@ -850,6 +865,8 @@ export class FreebeatApp {
       this.paintActive = true;
       this.paintTrack = track;
       this.paintTargetValue = next;
+      this.paintLastStep = step;
+      this.paintLastDegree = -1;
       this.store.setDrumStep(patIdx, track, step, next);
       if (next > 0) void this.engine.previewDrum(track, next === 2);
 
@@ -934,15 +951,29 @@ export class FreebeatApp {
 
   private onPointerMove(e: PointerEvent): void {
     if (!this.paintActive || !this.paintTrack) return;
-
-    if (this.longPressTimer !== null) {
-      clearTimeout(this.longPressTimer);
-      this.longPressTimer = null;
-    }
     if (this.longPressFired) return;
 
     const hit = document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null;
     const cell = hit?.closest('[data-kind]') as HTMLElement | null;
+
+    if (!this.paintMoved) {
+      const dist = Math.hypot(e.clientX - this.paintStartX, e.clientY - this.paintStartY);
+      const cellChanged =
+        cell !== null &&
+        ((cell.dataset.kind === 'drum' &&
+          (cell.dataset.track !== this.paintTrack || Number(cell.dataset.step) !== this.paintLastStep)) ||
+          (cell.dataset.kind !== 'drum' &&
+            (cell.dataset.kind !== this.paintTrack ||
+              Number(cell.dataset.degree) !== this.paintLastDegree ||
+              Number(cell.dataset.step) !== this.paintLastStep)));
+      if (dist <= 6 && !cellChanged) return;
+      this.paintMoved = true;
+      if (this.longPressTimer !== null) {
+        clearTimeout(this.longPressTimer);
+        this.longPressTimer = null;
+      }
+    }
+
     if (!cell) return;
 
     const state = this.store.getState();
@@ -951,35 +982,64 @@ export class FreebeatApp {
 
     if (cell.dataset.kind === 'drum' && cell.dataset.track === this.paintTrack) {
       const val = this.paintTargetValue as DrumStep;
-      this.store.setDrumStep(patIdx, this.paintTrack as DrumTrackId, step, val);
+      const drumTrack = this.paintTrack as DrumTrackId;
+      if (step !== this.paintLastStep && this.paintLastStep >= 0) {
+        const dir = step > this.paintLastStep ? 1 : -1;
+        for (let s = this.paintLastStep + dir; dir > 0 ? s <= step : s >= step; s += dir) {
+          this.store.setDrumStep(patIdx, drumTrack, s, val);
+        }
+      } else {
+        this.store.setDrumStep(patIdx, drumTrack, step, val);
+      }
+      this.paintLastStep = step;
     } else if (cell.dataset.kind === this.paintTrack && (this.paintTrack === 'bass' || this.paintTrack === 'synth')) {
       const degree = Number(cell.dataset.degree);
       if (this.paintTargetValue === true) {
         if (step === this.paintLastStep && degree === this.paintLastDegree) return;
-        const trackSteps =
-          this.paintTrack === 'bass' ? state.patterns[patIdx].bass : state.patterns[patIdx].synth;
         const accent = this.paintTrack === 'bass' ? this.bassAccentMode : false;
         const chord = this.paintTrack === 'synth' ? this.synthChordMode : false;
         const tieMode = this.paintTrack === 'bass' ? this.bassTieMode : this.synthTieMode;
-        const prev = step > 0 ? trackSteps[step - 1] : null;
-        const prevMatchesSame =
-          prev !== null &&
-          prev.degree === degree &&
-          (this.paintTrack === 'bass' ? prev.accent === accent : prev.chord === chord);
-        // Horizontal rightward drag on the same pitch row automatically ties into a long note
-        const dragTie =
-          degree === this.paintLastDegree && step > this.paintLastStep && prevMatchesSame;
-        const tie = dragTie || (tieMode && prevMatchesSame);
+        const trackSteps =
+          this.paintTrack === 'bass' ? state.patterns[patIdx].bass : state.patterns[patIdx].synth;
 
-        const note = { degree, accent, chord, tie };
-        if (this.paintTrack === 'bass') this.store.setBassStep(patIdx, step, note);
-        else this.store.setSynthStep(patIdx, step, note);
+        if (degree === this.paintLastDegree && step > this.paintLastStep && this.paintLastStep >= 0) {
+          // Horizontal rightward drag on the same pitch row automatically ties (interpolating fast drags)
+          for (let s = this.paintLastStep + 1; s <= step; s++) {
+            const prev = s > 0 ? trackSteps[s - 1] : null;
+            const prevMatchesSame =
+              prev !== null &&
+              prev.degree === degree &&
+              (this.paintTrack === 'bass' ? prev.accent === accent : prev.chord === chord);
+            const note = { degree, accent, chord, tie: prevMatchesSame };
+            if (this.paintTrack === 'bass') this.store.setBassStep(patIdx, s, note);
+            else this.store.setSynthStep(patIdx, s, note);
+          }
+        } else {
+          const prev = step > 0 ? trackSteps[step - 1] : null;
+          const prevMatchesSame =
+            prev !== null &&
+            prev.degree === degree &&
+            (this.paintTrack === 'bass' ? prev.accent === accent : prev.chord === chord);
+          const note = { degree, accent, chord, tie: tieMode && prevMatchesSame };
+          if (this.paintTrack === 'bass') this.store.setBassStep(patIdx, step, note);
+          else this.store.setSynthStep(patIdx, step, note);
+        }
 
         this.paintLastDegree = degree;
         this.paintLastStep = step;
       } else {
-        if (this.paintTrack === 'bass') this.store.setBassStep(patIdx, step, null);
-        else this.store.setSynthStep(patIdx, step, null);
+        if (step !== this.paintLastStep && this.paintLastStep >= 0) {
+          const dir = step > this.paintLastStep ? 1 : -1;
+          for (let s = this.paintLastStep + dir; dir > 0 ? s <= step : s >= step; s += dir) {
+            if (this.paintTrack === 'bass') this.store.setBassStep(patIdx, s, null);
+            else this.store.setSynthStep(patIdx, s, null);
+          }
+        } else {
+          if (this.paintTrack === 'bass') this.store.setBassStep(patIdx, step, null);
+          else this.store.setSynthStep(patIdx, step, null);
+        }
+        this.paintLastDegree = degree;
+        this.paintLastStep = step;
       }
     }
   }

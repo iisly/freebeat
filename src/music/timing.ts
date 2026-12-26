@@ -101,3 +101,21 @@ export function getTiedRunLength<T>(
   }
   return len;
 }
+
+/**
+ * Returns the swing-accurate gate duration in seconds for a tied note run
+ * starting at stepIndex and spanning tieSteps steps.
+ */
+export function getTiedGateDurationSec(
+  stepIndex: number,
+  tieSteps: number,
+  bpm: number,
+  swingPercent: number,
+): number {
+  const stepDur = stepDurationSec(bpm);
+  const len = Math.max(1, Math.trunc(tieSteps));
+  const startSwing = getStepSwingOffsetSec(stepIndex, bpm, swingPercent);
+  const endStep = stepIndex + len;
+  const endSwing = endStep < 16 ? getStepSwingOffsetSec(endStep, bpm, swingPercent) : 0;
+  return Math.max(stepDur * 0.5, len * stepDur + endSwing - startSwing);
+}

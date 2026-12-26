@@ -281,9 +281,21 @@ export class Store {
     const p = this.state.patterns[patternIdx];
     if (!p || step < 0 || step >= STEPS) return;
     if (value) {
+      const prev = step > 0 ? p.bass[step - 1] : null;
+      const canTie =
+        Boolean(value.tie) &&
+        prev !== null &&
+        prev.degree === value.degree &&
+        prev.accent === value.accent;
       const next: MelodicStep = { degree: value.degree, accent: value.accent, chord: false };
-      if (value.tie) next.tie = true;
+      if (canTie) next.tie = true;
       p.bass[step] = next;
+      if (step + 1 < STEPS && p.bass[step + 1]?.tie) {
+        const after = p.bass[step + 1]!;
+        if (after.degree !== next.degree || after.accent !== next.accent) {
+          delete after.tie;
+        }
+      }
     } else {
       p.bass[step] = null;
       if (step + 1 < STEPS && p.bass[step + 1]?.tie) {
@@ -297,9 +309,21 @@ export class Store {
     const p = this.state.patterns[patternIdx];
     if (!p || step < 0 || step >= STEPS) return;
     if (value) {
+      const prev = step > 0 ? p.synth[step - 1] : null;
+      const canTie =
+        Boolean(value.tie) &&
+        prev !== null &&
+        prev.degree === value.degree &&
+        prev.chord === value.chord;
       const next: MelodicStep = { degree: value.degree, accent: false, chord: value.chord };
-      if (value.tie) next.tie = true;
+      if (canTie) next.tie = true;
       p.synth[step] = next;
+      if (step + 1 < STEPS && p.synth[step + 1]?.tie) {
+        const after = p.synth[step + 1]!;
+        if (after.degree !== next.degree || after.chord !== next.chord) {
+          delete after.tie;
+        }
+      }
     } else {
       p.synth[step] = null;
       if (step + 1 < STEPS && p.synth[step + 1]?.tie) {

@@ -3,6 +3,7 @@ import {
   clampNextNoteTime,
   computeTapTempo,
   getStepSwingOffsetSec,
+  getTiedGateDurationSec,
   getTiedRunLength,
   MAX_BPM,
   MIN_BPM,
@@ -84,5 +85,23 @@ describe('timing', () => {
     expect(mixed.map((_, i) => getTiedRunLength(mixed, i, isTied))).toEqual([2, 0, 2, 0, 0, 1]);
     expect(getTiedRunLength(mixed, -1, isTied)).toBe(0);
     expect(getTiedRunLength(mixed, 99, isTied)).toBe(0);
+  });
+
+  it('computes swing-accurate tied gate durations', () => {
+    const stepDur = stepDurationSec(120); // 0.125s
+    const oddSwing = getStepSwingOffsetSec(1, 120, 40);
+
+    // 0% swing returns exact tieSteps * stepDur
+    expect(getTiedGateDurationSec(0, 3, 120, 0)).toBeCloseTo(3 * stepDur, 6);
+    expect(getTiedGateDurationSec(1, 3, 120, 0)).toBeCloseTo(3 * stepDur, 6);
+
+    // Even -> odd tied run is longer by +oddSwing
+    expect(getTiedGateDurationSec(0, 3, 120, 40)).toBeCloseTo(3 * stepDur + oddSwing, 6);
+
+    // Odd -> even tied run is shorter by -oddSwing
+    expect(getTiedGateDurationSec(1, 3, 120, 40)).toBeCloseTo(3 * stepDur - oddSwing, 6);
+
+    // Even -> even returns exact tieSteps * stepDur
+    expect(getTiedGateDurationSec(0, 4, 120, 40)).toBeCloseTo(4 * stepDur, 6);
   });
 });

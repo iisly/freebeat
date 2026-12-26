@@ -1,5 +1,6 @@
 const noiseCache = new WeakMap<BaseAudioContext, AudioBuffer>();
 const impulseCache = new WeakMap<BaseAudioContext, AudioBuffer>();
+const clipCurveCache = new Map<number, Float32Array<ArrayBuffer>>();
 
 /**
  * ALWAYS use this helper instead of raw ctx.createGain().
@@ -50,6 +51,41 @@ export function filterNormToFreq(norm: number): number {
   return minFreq * Math.pow(maxFreq / minFreq, clamped);
 }
 
+/** Musical resonant Q curve: clean when fully open, resonant in mid-sweep */
+export function filterNormToQ(norm: number): number {
+  const c = Math.max(0, Math.min(1, norm));
+  return 0.75 + Math.sin(c * Math.PI) * 1.95;
+}
+
+/** Cached unity-normalized tanh soft-clipping curve (zero per-note allocations) */
+export function getSoftClipCurve(drive = 1.6): Float32Array<ArrayBuffer> {
+  const key = Math.round(Math.max(0.1, drive) * 100);
+  const cached = clipCurveCache.get(key);
+  if (cached) return cached;
+
+  const size = 1024;
+  const curve = new Float32Array(new ArrayBuffer(size * 4));
+  const normDrive = key / 100;
+  const denom = Math.tanh(normDrive);
+  for (let i = 0; i < size; i++) {
+    const x = (i / (size - 1)) * 2 - 1;
+    curve[i] = Math.tanh(x * normDrive) / denom;
+  }
+  clipCurveCache.set(key, curve);
+  return curve;
+}
+
+/** Creates a StereoPannerNode when supported by the current AudioContext */
+export function createOptionalPanner(
+  ctx: BaseAudioContext,
+  pan: number,
+): StereoPannerNode | null {
+  if (typeof ctx.createStereoPanner !== 'function') return null;
+  const panner = ctx.createStereoPanner();
+  panner.pan.value = Math.max(-1, Math.min(1, pan));
+  return panner;
+}
+
 /** Cached white-noise buffer per AudioContext */
 export function createNoiseBuffer(ctx: BaseAudioContext, durationSec = 1.0): AudioBuffer {
   const cached = noiseCache.get(ctx);
@@ -68,32 +104,58 @@ export function createNoiseBuffer(ctx: BaseAudioContext, durationSec = 1.0): Aud
   return buffer;
 }
 
-/** Cached stereo algorithmic reverb impulse response per AudioContext */
+/**
+ * Cached stereo algorithmic reverb impulse response per AudioContext.
+ * Features 16ms pre-delay, subtle stereo early reflections, and
+ * time-varying low-pass damping for a natural studio plate/hall tail.
+ */
 export function createReverbImpulse(
   ctx: BaseAudioContext,
-  durationSec = 1.35,
-  decay = 2.6,
+  durationSec = 1.55,
+  decay = 2.5,
 ): AudioBuffer {
   const cached = impulseCache.get(ctx);
   if (cached) return cached;
 
-  const length = Math.max(1, Math.floor(ctx.sampleRate * durationSec));
-  const buffer = ctx.createBuffer(2, length, ctx.sampleRate);
+  const sr = ctx.sampleRate;
+  const length = Math.max(1, Math.floor(sr * durationSec));
+  const preDelaySamples = Math.min(length - 1, Math.floor(sr * 0.016));
+  const buffer = ctx.createBuffer(2, length, sr);
   let seedL = 0x24681357;
   let seedR = 0x9e3779b9;
+
+  const earlyReflections: ReadonlyArray<{ ms: number; ampL: number; ampR: number }> = [
+    { ms: 19, ampL: 0.22, ampR: -0.08 },
+    { ms: 28, ampL: -0.09, ampR: 0.18 },
+    { ms: 39, ampL: 0.14, ampR: 0.09 },
+    { ms: 50, ampL: -0.07, ampR: -0.11 },
+  ];
 
   for (let ch = 0; ch < 2; ch++) {
     const data = buffer.getChannelData(ch);
     let seed = ch === 0 ? seedL : seedR;
     let lp = 0;
-    for (let i = 0; i < length; i++) {
+    const tailLen = Math.max(1, length - preDelaySamples);
+
+    for (let i = preDelaySamples; i < length; i++) {
       seed = (seed * 1664525 + 1013904223) >>> 0;
       const white = (seed / 0xffffffff) * 2 - 1;
-      const env = Math.pow(1 - i / length, decay);
-      // Gentle low-pass damping so the tail sounds warm on small speakers
-      lp = lp * 0.58 + white * 0.42;
+      const t = (i - preDelaySamples) / tailLen;
+      const env = Math.pow(1 - t, decay);
+      // Time-varying LP damping: highs decay faster than mids
+      const coeff = 0.35 + t * 0.51;
+      lp = lp * coeff + white * (1 - coeff);
       data[i] = lp * env;
     }
+
+    for (let r = 0; r < earlyReflections.length; r++) {
+      const ref = earlyReflections[r];
+      const idx = Math.floor(sr * (ref.ms / 1000));
+      if (idx >= preDelaySamples && idx < length) {
+        data[idx] += ch === 0 ? ref.ampL : ref.ampR;
+      }
+    }
+
     if (ch === 0) seedL = seed;
     else seedR = seed;
   }
