@@ -1,13 +1,14 @@
 import type { AudioEngine } from '../audio/engine';
 import { filterNormToFreq } from '../audio/safety';
-import { renderProjectToWav } from '../audio/wav';
+import { renderProjectToWav, sanitizeWavFilename } from '../audio/wav';
 import { PRESETS } from '../music/presets';
 import { getScaleRowLabels, ROOT_NAMES, SCALE_LABELS } from '../music/scale';
 import { encodeStateToHash } from '../music/share';
-import { computeTapTempo, MAX_BPM, MIN_BPM } from '../music/timing';
+import { MAX_BPM, MIN_BPM } from '../music/timing';
 import type { Store } from '../state/store';
 import {
   ALL_TRACKS,
+  BAR_LENGTHS,
   BASS_BASE_OCTAVE,
   DRUM_TRACKS,
   NOTE_ROWS,
@@ -17,6 +18,7 @@ import {
   STEPS,
   SYNTH_BASE_OCTAVE,
   TRACK_LABELS,
+  type BarLength,
   type DrumStep,
   type DrumTrackId,
   type ProjectState,
@@ -37,6 +39,28 @@ function el<K extends keyof HTMLElementTagNameMap>(
   return node;
 }
 
+type SvgShape = {
+  tag: 'path' | 'rect' | 'polygon' | 'polyline' | 'line';
+  attrs: Record<string, string>;
+};
+
+function createSvgIcon(shapes: readonly SvgShape[], className?: string): SVGSVGElement {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('width', '16');
+  svg.setAttribute('height', '16');
+  svg.setAttribute('aria-hidden', 'true');
+  if (className) svg.classList.add(className);
+  for (const s of shapes) {
+    const node = document.createElementNS('http://www.w3.org/2000/svg', s.tag);
+    for (const [k, v] of Object.entries(s.attrs)) {
+      node.setAttribute(k, v);
+    }
+    svg.appendChild(node);
+  }
+  return svg;
+}
+
 export class FreebeatApp {
   private root: HTMLElement;
   private store: Store;
@@ -49,14 +73,20 @@ export class FreebeatApp {
   private wavBtn!: HTMLButtonElement;
   private playBtn!: HTMLButtonElement;
   private bpmInput!: HTMLInputElement;
-  private tapBtn!: HTMLButtonElement;
   private swingSlider!: HTMLInputElement;
   private swingVal!: HTMLElement;
 
+  private barLengthSelect!: HTMLSelectElement;
+  private barGrid!: HTMLElement;
   private patternBtns: HTMLButtonElement[] = [];
   private chainBtn!: HTMLButtonElement;
   private copyBtn!: HTMLButtonElement;
   private clearBtn!: HTMLButtonElement;
+
+  private wavDialog!: HTMLDialogElement;
+  private wavNameInput!: HTMLInputElement;
+  private wavCancelBtn!: HTMLButtonElement;
+  private wavSaveBtn!: HTMLButtonElement;
 
   private rootSelect!: HTMLSelectElement;
   private scaleSelect!: HTMLSelectElement;
@@ -91,7 +121,6 @@ export class FreebeatApp {
   private bassAccentMode = false;
   private synthChordMode = false;
   private copyArmedFrom: number | null = null;
-  private tapTimes: number[] = [];
   private lastPlayheadStep = -1;
   private lastPlayingPattern = -1;
   private rafId: number | null = null;
@@ -142,17 +171,96 @@ export class FreebeatApp {
     customOpt.hidden = true;
     this.presetSelect.append(customOpt);
 
-    this.shareBtn = el('button', 'po-btn', 'SHARE');
+    this.shareBtn = el('button', 'po-btn po-icon-btn');
     this.shareBtn.type = 'button';
-    this.wavBtn = el('button', 'po-btn', 'WAV');
+    this.shareBtn.setAttribute('aria-label', 'Share link');
+    this.shareBtn.title = 'Share link';
+    this.shareBtn.append(
+      createSvgIcon([
+        {
+          tag: 'path',
+          attrs: {
+            d: 'M10 13a5 5 0 0 0 7.07 0l2.83-2.83a5 5 0 0 0-7.07-7.07L11.2 4.7',
+            fill: 'none',
+            stroke: 'currentColor',
+            'stroke-width': '2',
+            'stroke-linecap': 'round',
+            'stroke-linejoin': 'round',
+          },
+        },
+        {
+          tag: 'path',
+          attrs: {
+            d: 'M14 11a5 5 0 0 0-7.07 0L4.1 13.83a5 5 0 0 0 7.07 7.07L12.8 19.3',
+            fill: 'none',
+            stroke: 'currentColor',
+            'stroke-width': '2',
+            'stroke-linecap': 'round',
+            'stroke-linejoin': 'round',
+          },
+        },
+      ]),
+    );
+
+    this.wavBtn = el('button', 'po-btn po-icon-btn');
     this.wavBtn.type = 'button';
+    this.wavBtn.setAttribute('aria-label', 'Download WAV');
+    this.wavBtn.title = 'Download WAV';
+    this.wavBtn.append(
+      createSvgIcon([
+        {
+          tag: 'path',
+          attrs: {
+            d: 'M12 3v12',
+            fill: 'none',
+            stroke: 'currentColor',
+            'stroke-width': '2',
+            'stroke-linecap': 'round',
+          },
+        },
+        {
+          tag: 'polyline',
+          attrs: {
+            points: '7 10 12 15 17 10',
+            fill: 'none',
+            stroke: 'currentColor',
+            'stroke-width': '2',
+            'stroke-linecap': 'round',
+            'stroke-linejoin': 'round',
+          },
+        },
+        {
+          tag: 'path',
+          attrs: {
+            d: 'M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2',
+            fill: 'none',
+            stroke: 'currentColor',
+            'stroke-width': '2',
+            'stroke-linecap': 'round',
+            'stroke-linejoin': 'round',
+          },
+        },
+      ]),
+    );
 
     topbar.append(brand, this.presetSelect, this.shareBtn, this.wavBtn);
 
-    // 2. Transport row
-    const transport = el('section', 'po-panel');
-    this.playBtn = el('button', 'po-btn po-play', 'PLAY');
+    // 2. Unified Transport + Scale Lock row
+    const transport = el('section', 'po-transport');
+    this.playBtn = el('button', 'po-btn po-play');
     this.playBtn.type = 'button';
+    this.playBtn.setAttribute('aria-label', 'Play');
+    this.playBtn.title = 'Play / Stop';
+    this.playBtn.append(
+      createSvgIcon(
+        [{ tag: 'polygon', attrs: { points: '6,4 20,12 6,20', fill: 'currentColor' } }],
+        'po-icon-play',
+      ),
+      createSvgIcon(
+        [{ tag: 'rect', attrs: { x: '6', y: '6', width: '12', height: '12', rx: '1.5', fill: 'currentColor' } }],
+        'po-icon-stop',
+      ),
+    );
 
     const bpmGroup = el('div', 'po-bpm-group');
     const bpmLbl = el('span', 'po-label', 'BPM');
@@ -162,34 +270,37 @@ export class FreebeatApp {
     this.bpmInput.max = String(MAX_BPM);
     this.bpmInput.step = '1';
     this.bpmInput.setAttribute('aria-label', 'BPM');
-    this.tapBtn = el('button', 'po-btn po-tap', 'TAP');
-    this.tapBtn.type = 'button';
-    bpmGroup.append(bpmLbl, this.bpmInput, this.tapBtn);
+    bpmGroup.append(bpmLbl, this.bpmInput);
 
-    const swingGroup = el('div', 'po-swing-group');
-    const swingHead = el('div', 'po-swing-head');
-    swingHead.append(el('span', 'po-label', 'SWING'));
-    this.swingVal = el('span', 'po-val', '0%');
-    swingHead.append(this.swingVal);
-    this.swingSlider = el('input', 'po-slider accent-orange');
-    this.swingSlider.type = 'range';
-    this.swingSlider.min = '0';
-    this.swingSlider.max = '60';
-    this.swingSlider.step = '1';
-    this.swingSlider.setAttribute('aria-label', 'Swing');
-    swingGroup.append(swingHead, this.swingSlider);
+    const keyControls = el('div', 'po-key-controls');
+    this.rootSelect = el('select', 'po-select');
+    this.rootSelect.setAttribute('aria-label', 'Root key');
+    ROOT_NAMES.forEach((name, idx) => {
+      const opt = el('option', '', name);
+      opt.value = String(idx);
+      this.rootSelect.append(opt);
+    });
+    this.scaleSelect = el('select', 'po-select');
+    this.scaleSelect.setAttribute('aria-label', 'Scale');
+    for (const sc of SCALES) {
+      const opt = el('option', '', SCALE_LABELS[sc]);
+      opt.value = sc;
+      this.scaleSelect.append(opt);
+    }
+    keyControls.append(this.rootSelect, this.scaleSelect);
 
-    transport.append(this.playBtn, bpmGroup, swingGroup);
+    transport.append(this.playBtn, bpmGroup, keyControls);
 
-    // 3. Pattern / Chain row
-    const patRow = el('section', 'po-pat-row');
-    const patBtns = el('div', 'po-pat-btns');
-    for (let i = 0; i < PATTERNS; i++) {
-      const btn = el('button', 'po-btn po-pat-btn', PATTERN_LABELS[i]);
-      btn.type = 'button';
-      btn.addEventListener('click', () => this.onPatternClick(i));
-      this.patternBtns.push(btn);
-      patBtns.append(btn);
+    // 3. Bars / Chain section (1–16 numbered bars, 4/8/16 lengths)
+    const patRow = el('section', 'po-bar-section');
+    const barHead = el('div', 'po-bar-head');
+
+    this.barLengthSelect = el('select', 'po-select po-bar-select');
+    this.barLengthSelect.setAttribute('aria-label', 'Bar count');
+    for (const len of BAR_LENGTHS) {
+      const opt = el('option', '', `${len} BARS`);
+      opt.value = String(len);
+      this.barLengthSelect.append(opt);
     }
 
     const patActions = el('div', 'po-pat-actions');
@@ -200,33 +311,18 @@ export class FreebeatApp {
     this.clearBtn = el('button', 'po-btn', 'CLR');
     this.clearBtn.type = 'button';
     patActions.append(this.chainBtn, this.copyBtn, this.clearBtn);
-    patRow.append(patBtns, patActions);
+    barHead.append(this.barLengthSelect, patActions);
 
-    // 4. Scale lock row
-    const scaleRow = el('section', 'po-scale-row');
-    const keyGroup = el('div', 'po-scale-group');
-    keyGroup.append(el('span', 'po-label', 'KEY'));
-    this.rootSelect = el('select', 'po-select');
-    this.rootSelect.setAttribute('aria-label', 'Root key');
-    ROOT_NAMES.forEach((name, idx) => {
-      const opt = el('option', '', name);
-      opt.value = String(idx);
-      this.rootSelect.append(opt);
-    });
-    keyGroup.append(this.rootSelect);
-
-    const scGroup = el('div', 'po-scale-group');
-    scGroup.append(el('span', 'po-label', 'SCALE'));
-    this.scaleSelect = el('select', 'po-select');
-    this.scaleSelect.setAttribute('aria-label', 'Scale');
-    for (const sc of SCALES) {
-      const opt = el('option', '', SCALE_LABELS[sc]);
-      opt.value = sc;
-      this.scaleSelect.append(opt);
+    this.barGrid = el('div', 'po-bar-grid');
+    for (let i = 0; i < PATTERNS; i++) {
+      const btn = el('button', 'po-btn po-pat-btn', PATTERN_LABELS[i]);
+      btn.type = 'button';
+      if (Math.floor(i / 4) % 2 === 1) btn.classList.add('is-alt-group');
+      btn.addEventListener('click', () => this.onPatternClick(i));
+      this.patternBtns.push(btn);
+      this.barGrid.append(btn);
     }
-    scGroup.append(this.scaleSelect);
-
-    scaleRow.append(keyGroup, scGroup);
+    patRow.append(barHead, this.barGrid);
 
     // View tabs
     const tabs = el('nav', 'po-tabs');
@@ -332,7 +428,7 @@ export class FreebeatApp {
 
     stage.append(stageHead, ledBar, drumsView, this.viewPanels.bass, this.viewPanels.synth, mixView);
 
-    // 6. Bottom FX Strip
+    // 6. Bottom Groove & FX 2×2 grid
     const fxBar = el('section', 'po-fx');
 
     const makeFxCol = (
@@ -360,6 +456,19 @@ export class FreebeatApp {
     this.filterSlider = flt.slider;
     this.filterVal = flt.val;
 
+    const swgCol = el('div', 'po-fx-col');
+    const swgHead = el('div', 'po-fx-head');
+    swgHead.append(el('span', 'po-label', 'SWING'));
+    this.swingVal = el('span', 'po-val', '0%');
+    swgHead.append(this.swingVal);
+    this.swingSlider = el('input', 'po-slider');
+    this.swingSlider.type = 'range';
+    this.swingSlider.min = '0';
+    this.swingSlider.max = '60';
+    this.swingSlider.step = '1';
+    this.swingSlider.setAttribute('aria-label', 'Swing');
+    swgCol.append(swgHead, this.swingSlider);
+
     const dly = makeFxCol('DLY', 'accent-cyan', (v) => this.store.setFx('delay', v));
     this.delaySlider = dly.slider;
     this.delayVal = dly.val;
@@ -368,9 +477,36 @@ export class FreebeatApp {
     this.reverbSlider = rev.slider;
     this.reverbVal = rev.val;
 
-    fxBar.append(flt.col, dly.col, rev.col);
+    fxBar.append(flt.col, swgCol, dly.col, rev.col);
 
-    shell.append(topbar, transport, patRow, scaleRow, tabs, stage, fxBar);
+    // OLED WAV filename dialog (single-mount)
+    this.wavDialog = document.createElement('dialog');
+    this.wavDialog.className = 'po-dialog';
+    const wavForm = document.createElement('form');
+    wavForm.method = 'dialog';
+    wavForm.className = 'po-dialog-form';
+    const wavTitle = el('div', 'po-dialog-title', 'EXPORT WAV');
+    const wavInputRow = el('div', 'po-dialog-input-row');
+    this.wavNameInput = document.createElement('input');
+    this.wavNameInput.type = 'text';
+    this.wavNameInput.className = 'po-dialog-input';
+    this.wavNameInput.maxLength = 64;
+    this.wavNameInput.autocomplete = 'off';
+    this.wavNameInput.spellcheck = false;
+    this.wavNameInput.setAttribute('aria-label', 'WAV filename');
+    wavInputRow.append(this.wavNameInput, el('span', 'po-dialog-ext', '.wav'));
+
+    const wavActions = el('div', 'po-dialog-actions');
+    this.wavCancelBtn = el('button', 'po-btn', 'CANCEL');
+    this.wavCancelBtn.type = 'button';
+    this.wavSaveBtn = el('button', 'po-btn is-active', 'SAVE');
+    this.wavSaveBtn.type = 'submit';
+    this.wavSaveBtn.value = 'save';
+    wavActions.append(this.wavCancelBtn, this.wavSaveBtn);
+    wavForm.append(wavTitle, wavInputRow, wavActions);
+    this.wavDialog.append(wavForm);
+
+    shell.append(topbar, transport, patRow, tabs, stage, fxBar, this.wavDialog);
     this.root.append(shell);
     this.switchTab('drums');
   }
@@ -424,7 +560,19 @@ export class FreebeatApp {
     });
 
     this.shareBtn.addEventListener('click', () => this.onShare());
-    this.wavBtn.addEventListener('click', () => void this.onExportWav());
+    this.wavBtn.addEventListener('click', () => this.openWavDialog());
+    this.wavCancelBtn.addEventListener('click', () => this.wavDialog.close('cancel'));
+    this.wavDialog.addEventListener('close', () => {
+      if (this.wavDialog.returnValue === 'save') {
+        void this.performWavExport(this.wavNameInput.value);
+      }
+      this.wavDialog.returnValue = '';
+    });
+
+    this.barLengthSelect.addEventListener('change', () => {
+      this.copyArmedFrom = null;
+      this.store.setBarCount(Number(this.barLengthSelect.value) as BarLength);
+    });
 
     this.playBtn.addEventListener('click', () => void this.togglePlay());
 
@@ -432,16 +580,6 @@ export class FreebeatApp {
       const parsed = Number(this.bpmInput.value);
       if (Number.isFinite(parsed)) this.store.setBpm(parsed);
       this.bpmInput.value = String(this.store.getState().bpm);
-    });
-
-    this.tapBtn.addEventListener('click', () => {
-      const now = performance.now();
-      this.tapTimes.push(now);
-      if (this.tapTimes.length > 8) this.tapTimes.shift();
-      const bpm = computeTapTempo(this.tapTimes);
-      if (bpm !== null) {
-        this.store.setBpm(bpm);
-      }
     });
 
     this.swingSlider.addEventListener('input', () => {
@@ -489,6 +627,7 @@ export class FreebeatApp {
 
     window.addEventListener('keydown', (e) => {
       if (e.code === 'Space') {
+        if (this.wavDialog.open) return;
         const target = e.target as HTMLElement | null;
         if (target && (target.tagName === 'INPUT' || target.tagName === 'SELECT')) return;
         e.preventDefault();
@@ -511,6 +650,7 @@ export class FreebeatApp {
       return;
     }
     this.store.setActivePattern(idx);
+    this.engine.jumpToPattern(idx);
   }
 
   private switchTab(tab: ViewTab): void {
@@ -535,7 +675,7 @@ export class FreebeatApp {
     } else if (this.activeTab === 'bass') {
       this.stageModeBtn.textContent = this.bassAccentMode ? 'ACCENT ON' : 'ACCENT';
       this.stageModeBtn.classList.toggle('is-cyan', this.bassAccentMode);
-      this.stageHint.textContent = 'LOCKED · DRAG';
+      this.stageHint.textContent = 'DRAG · HOLD=ACC';
     } else if (this.activeTab === 'synth') {
       this.stageModeBtn.textContent = this.synthChordMode ? 'CHORD ON' : 'CHORD';
       this.stageModeBtn.classList.toggle('is-amber', this.synthChordMode);
@@ -608,7 +748,16 @@ export class FreebeatApp {
         void this.engine.previewNote(kind, degree, { accent: note.accent, chord: note.chord });
       }
 
-      if (kind === 'synth') {
+      if (kind === 'bass') {
+        this.longPressTimer = setTimeout(() => {
+          this.longPressFired = true;
+          this.paintActive = false;
+          const latest = this.store.getState().patterns[patIdx].bass[step];
+          const accent = latest && latest.degree === degree ? !latest.accent : true;
+          this.store.setBassStep(patIdx, step, { degree, accent, chord: false });
+          void this.engine.previewNote('bass', degree, { accent });
+        }, 320);
+      } else {
         this.longPressTimer = setTimeout(() => {
           this.longPressFired = true;
           this.paintActive = false;
@@ -706,12 +855,12 @@ export class FreebeatApp {
       this.engine.stop();
       this.stopRaf();
       this.clearPlayhead();
-      this.playBtn.textContent = 'PLAY';
+      this.playBtn.setAttribute('aria-label', 'Play');
       this.playBtn.classList.remove('is-playing');
       this.powerLed.classList.remove('is-playing');
     } else {
       await this.engine.start();
-      this.playBtn.textContent = 'STOP';
+      this.playBtn.setAttribute('aria-label', 'Stop');
       this.playBtn.classList.add('is-playing');
       this.powerLed.classList.add('is-playing');
       this.startRaf();
@@ -727,11 +876,21 @@ export class FreebeatApp {
       }
       const ev = this.engine.getVisualStep();
       if (ev) {
-        if (ev.step !== this.lastPlayheadStep) {
-          this.updatePlayheadStep(ev.step);
-        }
         if (ev.patternIndex !== this.lastPlayingPattern) {
           this.updatePlayingPatternLed(ev.patternIndex);
+          const state = this.store.getState();
+          // Pause auto-follow while dragging notes or selecting a COPY target
+          if (
+            state.chain &&
+            ev.patternIndex !== state.activePattern &&
+            !this.paintActive &&
+            this.copyArmedFrom === null
+          ) {
+            this.store.setActivePattern(ev.patternIndex, false);
+          }
+        }
+        if (ev.step !== this.lastPlayheadStep) {
+          this.updatePlayheadStep(ev.step);
         }
       }
       this.rafId = requestAnimationFrame(tick);
@@ -793,40 +952,53 @@ export class FreebeatApp {
     if (navigator.clipboard && navigator.clipboard.writeText) {
       void navigator.clipboard.writeText(url).catch(() => {});
     }
-    this.shareBtn.textContent = 'COPIED';
     this.shareBtn.classList.add('is-mint');
     if (this.shareResetTimer !== null) clearTimeout(this.shareResetTimer);
     this.shareResetTimer = setTimeout(() => {
-      this.shareBtn.textContent = 'SHARE';
       this.shareBtn.classList.remove('is-mint');
-    }, 1400);
+    }, 500);
   }
 
-  private async onExportWav(): Promise<void> {
+  private openWavDialog(): void {
+    if (this.wavBtn.disabled) return;
+    const state = this.store.getState();
+    const defaultName = `freebeat-${state.bpm}bpm-${state.chain ? `${state.barCount}bars` : `bar${state.activePattern + 1}`}`;
+    this.wavNameInput.value = defaultName;
+    if (typeof this.wavDialog.showModal === 'function') {
+      this.wavDialog.showModal();
+      this.wavNameInput.focus();
+      this.wavNameInput.select();
+    } else {
+      const entered = window.prompt('WAV filename', defaultName);
+      if (entered !== null) {
+        void this.performWavExport(entered);
+      }
+    }
+  }
+
+  private async performWavExport(rawName: string): Promise<void> {
     if (this.wavBtn.disabled) return;
     this.wavBtn.disabled = true;
-    this.wavBtn.textContent = '...';
+    this.wavBtn.classList.add('is-busy');
     try {
       const state = this.store.getState();
+      const defaultName = `freebeat-${state.bpm}bpm`;
+      const filename = sanitizeWavFilename(rawName, defaultName);
       const blob = await renderProjectToWav(state);
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `freebeat-${state.bpm}bpm.wav`;
+      a.download = filename;
       document.body.appendChild(a);
       a.click();
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch {
-      this.wavBtn.textContent = 'ERR';
-      setTimeout(() => {
-        this.wavBtn.textContent = 'WAV';
-        this.wavBtn.disabled = false;
-      }, 1200);
-      return;
+      // Keep icon intact; release button state below
+    } finally {
+      this.wavBtn.classList.remove('is-busy');
+      this.wavBtn.disabled = false;
     }
-    this.wavBtn.textContent = 'WAV';
-    this.wavBtn.disabled = false;
   }
 
   private renderState(state: ProjectState): void {
@@ -840,9 +1012,19 @@ export class FreebeatApp {
     this.swingSlider.value = String(state.swing);
     this.swingVal.textContent = `${state.swing}%`;
 
-    // Patterns & Chain
+    // Bars (1–16) & Chain
+    this.barLengthSelect.value = String(state.barCount);
+    this.barGrid.classList.toggle('is-8', state.barCount === 8);
+    this.barGrid.classList.toggle('is-16', state.barCount === 16);
     for (let i = 0; i < PATTERNS; i++) {
       const btn = this.patternBtns[i];
+      const p = state.patterns[i];
+      const isEmpty =
+        !DRUM_TRACKS.some((d) => p.drums[d].some((v) => v > 0)) &&
+        !p.bass.some((n) => n !== null) &&
+        !p.synth.some((n) => n !== null);
+      btn.classList.toggle('is-hidden', i >= state.barCount);
+      btn.classList.toggle('is-empty', isEmpty);
       btn.classList.toggle('is-selected', i === state.activePattern);
       btn.classList.toggle('is-copy-target', this.copyArmedFrom !== null && i !== this.copyArmedFrom);
     }

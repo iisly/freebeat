@@ -60,15 +60,28 @@ export function encodeWav(
 }
 
 /**
+ * Sanitizes a user-provided WAV filename and ensures a single .wav extension.
+ */
+export function sanitizeWavFilename(raw: string, fallback = 'freebeat'): string {
+  const cleaned = raw
+    .trim()
+    .replace(/[<>:"/\\|?*\x00-\x1f]/g, '-')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const base = cleaned.length > 0 ? cleaned : fallback;
+  return base.toLowerCase().endsWith('.wav') ? base : `${base}.wav`;
+}
+
+/**
  * Renders the current project offline via OfflineAudioContext into a stereo 16-bit WAV Blob.
- * Chain mode renders A→B→C→D; single pattern mode renders 2 bars of the active pattern.
+ * Chain mode renders all active bars (4 / 8 / 16); single-bar mode renders 2 bars of the active bar.
  */
 export async function renderProjectToWav(
   state: ProjectState,
   sampleRate = 44100,
 ): Promise<Blob> {
   const sequence = state.chain
-    ? [0, 1, 2, 3]
+    ? Array.from({ length: state.barCount }, (_, i) => i)
     : [state.activePattern, state.activePattern];
 
   const stepDur = stepDurationSec(state.bpm);

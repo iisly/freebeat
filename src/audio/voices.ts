@@ -277,13 +277,22 @@ export function triggerSnare(
   bodyOsc.stop(time + 0.14);
 }
 
-/** 3. Hi-hat: crisp high-passed noise with closed/open decay */
+const lastOpenHat = new WeakMap<BaseAudioContext, { gain: GainNode; endTime: number }>();
+
+/** 3. Hi-hat: crisp high-passed noise with closed/open decay and realistic open-hat choke */
 export function triggerHat(
   ctx: BaseAudioContext,
   dest: AudioNode,
   time: number,
   open: boolean,
 ): void {
+  // Smoothly choke previous ringing open hat without duplicate stop() calls
+  const prevOpen = lastOpenHat.get(ctx);
+  if (prevOpen && prevOpen.endTime > time) {
+    safeRampToZero(prevOpen.gain.gain, time, 0.008);
+    lastOpenHat.delete(ctx);
+  }
+
   const noise = ctx.createBufferSource();
   noise.buffer = createNoiseBuffer(ctx);
 
@@ -306,12 +315,19 @@ export function triggerHat(
   gain.gain.exponentialRampToValueAtTime(0.001, time + decay);
   gain.gain.linearRampToValueAtTime(0, time + decay + 0.015);
 
+  if (open) {
+    lastOpenHat.set(ctx, { gain, endTime });
+  }
+
   noise.connect(hpf);
   hpf.connect(bpf);
   bpf.connect(gain);
   gain.connect(dest);
 
   noise.onended = () => {
+    if (lastOpenHat.get(ctx)?.gain === gain) {
+      lastOpenHat.delete(ctx);
+    }
     disconnectNodes([noise, hpf, bpf, gain]);
   };
 
@@ -379,10 +395,11 @@ export function triggerBass(
 
   saw.type = 'sawtooth';
   saw.frequency.setValueAtTime(freq, time);
+  // Fundamental triangle reinforcement (stays above 55Hz HPF for phone speakers)
   sub.type = 'triangle';
-  sub.frequency.setValueAtTime(freq * 0.5, time);
+  sub.frequency.setValueAtTime(freq, time);
 
-  subMix.gain.setValueAtTime(0.42, time);
+  subMix.gain.setValueAtTime(0.45, time);
 
   filter.type = 'lowpass';
   filter.Q.value = accent ? 5.2 : 2.6;

@@ -1,6 +1,9 @@
 export const STEPS = 16;
-export const PATTERNS = 4;
+export const PATTERNS = 16;
 export const NOTE_ROWS = 12;
+
+export const BAR_LENGTHS = [4, 8, 16] as const;
+export type BarLength = (typeof BAR_LENGTHS)[number];
 
 export const DRUM_TRACKS = ['kick', 'snare', 'hat', 'clap'] as const;
 export type DrumTrackId = (typeof DRUM_TRACKS)[number];
@@ -50,6 +53,7 @@ export interface ProjectState {
   root: number;
   scale: ScaleId;
   activePattern: number;
+  barCount: BarLength;
   chain: boolean;
   patterns: PatternData[];
   mixer: Record<TrackId, MixerChannel>;
@@ -66,6 +70,9 @@ export const TRACK_LABELS: Record<TrackId, string> = {
   synth: 'SYN',
 };
 
-export const PATTERN_LABELS = ['A', 'B', 'C', 'D'] as const;
+export const PATTERN_LABELS: readonly string[] = Array.from(
+  { length: PATTERNS },
+  (_, i) => String(i + 1),
+);
 export const BASS_BASE_OCTAVE = 2;
 export const SYNTH_BASE_OCTAVE = 4;

@@ -12,10 +12,15 @@ export function createZeroGain(ctx: BaseAudioContext): GainNode {
 }
 
 /**
- * Smoothly cancels scheduled automation and ramps an AudioParam to exact 0
+ * Smoothly cancels scheduled automation and ramps an AudioParam to target
  * without clicks or discontinuities.
  */
-export function safeRampToZero(param: AudioParam, now: number, fadeSec = 0.015): void {
+export function safeRampToValue(
+  param: AudioParam,
+  target: number,
+  now: number,
+  fadeSec = 0.012,
+): void {
   const start = Math.max(0, now);
   const maybeHold = param as AudioParam & {
     cancelAndHoldAtTime?: (cancelTime: number) => AudioParam;
@@ -26,7 +31,15 @@ export function safeRampToZero(param: AudioParam, now: number, fadeSec = 0.015):
     param.cancelScheduledValues(start);
     param.setValueAtTime(param.value, start);
   }
-  param.linearRampToValueAtTime(0, start + Math.max(0.002, fadeSec));
+  param.linearRampToValueAtTime(target, start + Math.max(0.002, fadeSec));
+}
+
+/**
+ * Smoothly cancels scheduled automation and ramps an AudioParam to exact 0
+ * without clicks or discontinuities.
+ */
+export function safeRampToZero(param: AudioParam, now: number, fadeSec = 0.015): void {
+  safeRampToValue(param, 0, now, fadeSec);
 }
 
 /** Maps normalized 0..1 knob position logarithmically to 120Hz..18000Hz */

@@ -2,13 +2,12 @@ import { getChordMidis, midiToFreq, scaleDegreeToMidi } from '../music/scale';
 import { clampNextNoteTime, getStepSwingOffsetSec, stepDurationSec } from '../music/timing';
 import {
   BASS_BASE_OCTAVE,
-  PATTERNS,
   STEPS,
   SYNTH_BASE_OCTAVE,
   type DrumTrackId,
   type ProjectState,
 } from '../state/types';
-import { safeRampToZero } from './safety';
+import { safeRampToValue, safeRampToZero } from './safety';
 import {
   createMasterGraph,
   MASTER_NOMINAL_GAIN,
@@ -162,11 +161,15 @@ export class AudioEngine {
 
   private openMasterGate(): void {
     if (!this.ctx || !this.graph) return;
-    const now = this.ctx.currentTime;
-    const param = this.graph.masterGain.gain;
-    param.cancelScheduledValues(now);
-    param.setValueAtTime(param.value, now);
-    param.linearRampToValueAtTime(MASTER_NOMINAL_GAIN, now + 0.012);
+    safeRampToValue(this.graph.masterGain.gain, MASTER_NOMINAL_GAIN, this.ctx.currentTime, 0.012);
+  }
+
+  /** Switches the active chain playback bar cleanly on the next step */
+  jumpToPattern(patternIndex: number): void {
+    if (!this.playing) return;
+    const state = this.stateGetter();
+    if (!state.chain) return;
+    this.chainPatternIndex = Math.max(0, Math.min(state.barCount - 1, Math.trunc(patternIndex)));
   }
 
   async start(): Promise<void> {
@@ -183,7 +186,7 @@ export class AudioEngine {
     this.openMasterGate();
 
     this.currentStep = 0;
-    this.chainPatternIndex = state.activePattern;
+    this.chainPatternIndex = state.activePattern % state.barCount;
     this.nextStepTime = ctx.currentTime + 0.035;
     this.visualQueue = [];
     this.lastVisual = null;
@@ -225,6 +228,9 @@ export class AudioEngine {
 
     let scheduledCount = 0;
     while (this.nextStepTime < now + lookaheadSec && scheduledCount < 4) {
+      if (this.chainPatternIndex >= state.barCount) {
+        this.chainPatternIndex = 0;
+      }
       const patternIndex = state.chain ? this.chainPatternIndex : state.activePattern;
       const stepIndex = this.currentStep;
       const swingOffset = getStepSwingOffsetSec(stepIndex, state.bpm, state.swing);
@@ -241,7 +247,7 @@ export class AudioEngine {
       this.nextStepTime += stepDurationSec(state.bpm);
       this.currentStep = (this.currentStep + 1) % STEPS;
       if (this.currentStep === 0 && state.chain) {
-        this.chainPatternIndex = (this.chainPatternIndex + 1) % PATTERNS;
+        this.chainPatternIndex = (this.chainPatternIndex + 1) % state.barCount;
       }
       scheduledCount++;
     }

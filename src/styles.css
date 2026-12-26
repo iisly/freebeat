@@ -155,28 +155,72 @@ body {
   max-width: 118px;
 }
 
-/* 2. Transport row */
-.po-panel {
+.po-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  padding: 0;
+}
+
+.po-icon-btn svg,
+.po-play svg {
+  width: 15px;
+  height: 15px;
+  display: block;
+  pointer-events: none;
+}
+
+.po-icon-btn.is-busy {
+  animation: po-pulse 650ms ease-in-out infinite alternate;
+}
+
+@keyframes po-pulse {
+  from {
+    opacity: 0.35;
+  }
+  to {
+    opacity: 0.85;
+  }
+}
+
+/* 2. Unified Transport + Scale Lock row */
+.po-transport {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 8px;
+  gap: 6px;
+  padding: 7px 8px;
   background: var(--chassis);
   border: 1px solid var(--border);
   border-radius: 8px;
 }
 
 .po-play {
-  min-width: 74px;
-  height: 36px;
-  font-size: 12px;
-  letter-spacing: 0.08em;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 34px;
+  padding: 0;
+  flex-shrink: 0;
+}
+
+.po-play .po-icon-stop {
+  display: none;
 }
 
 .po-play.is-playing {
   background: var(--red);
   border-color: var(--red);
   color: #000;
+}
+
+.po-play.is-playing .po-icon-play {
+  display: none;
+}
+
+.po-play.is-playing .po-icon-stop {
+  display: block;
 }
 
 .po-bpm-group {
@@ -195,10 +239,10 @@ body {
 }
 
 .po-num {
-  width: 54px;
-  height: 36px;
+  width: 50px;
+  height: 34px;
   text-align: center;
-  font-size: 14px;
+  font-size: 13px;
   font-variant-numeric: tabular-nums;
   padding: 0 4px;
   color: var(--orange);
@@ -215,23 +259,17 @@ body {
   -moz-appearance: textfield;
 }
 
-.po-tap {
-  height: 36px;
-  padding: 0 10px;
-}
-
-.po-swing-group {
-  flex: 1;
-  min-width: 90px;
+.po-key-controls {
+  margin-left: auto;
   display: flex;
-  flex-direction: column;
+  align-items: center;
   gap: 4px;
 }
 
-.po-swing-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
+.po-key-controls .po-select {
+  height: 34px;
+  padding: 0 18px 0 8px;
+  background-position: calc(100% - 9px) 14px, calc(100% - 5px) 14px;
 }
 
 .po-val {
@@ -308,34 +346,68 @@ body {
   background: var(--amber);
 }
 
-/* 3. Pattern & Chain bar */
-.po-pat-row {
+/* 3. Bars & Chain section (1–16 numbered bars, 4/8/16 lengths) */
+.po-bar-section {
   display: flex;
-  align-items: center;
-  gap: 5px;
+  flex-direction: column;
+  gap: 6px;
   padding: 6px 8px;
   background: var(--chassis);
   border: 1px solid var(--border);
   border-radius: 8px;
 }
 
-.po-pat-btns {
+.po-bar-head {
   display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.po-bar-select {
+  height: 28px;
+  font-size: 10px;
+  padding-right: 18px;
+  background-position: calc(100% - 10px) 11px, calc(100% - 6px) 11px;
+}
+
+.po-bar-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
   gap: 4px;
+}
+
+.po-bar-grid.is-8,
+.po-bar-grid.is-16 {
+  grid-template-columns: repeat(8, 1fr);
 }
 
 .po-pat-btn {
   position: relative;
-  width: 34px;
-  height: 30px;
+  width: 100%;
+  height: 28px;
   padding: 0;
-  font-size: 12px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.po-pat-btn.is-hidden {
+  display: none;
+}
+
+.po-pat-btn.is-alt-group {
+  background: var(--key-alt);
+}
+
+.po-pat-btn.is-empty {
+  color: var(--muted);
+  opacity: 0.65;
 }
 
 .po-pat-btn.is-selected {
   border-color: var(--text);
   color: var(--text);
   background: #25252e;
+  opacity: 1;
 }
 
 .po-pat-btn.is-playing::after {
@@ -362,25 +434,81 @@ body {
 }
 
 .po-pat-actions .po-btn {
-  height: 30px;
+  height: 28px;
   padding: 0 8px;
   font-size: 10px;
 }
 
-/* 4. Scale lock & view tabs */
-.po-scale-row {
+/* OLED WAV export dialog */
+.po-dialog {
+  width: min(320px, calc(100vw - 32px));
+  padding: 0;
+  background: var(--chassis);
+  color: var(--text);
+  border: 1px solid var(--border-hi);
+  border-radius: 10px;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.85);
+}
+
+.po-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.78);
+}
+
+.po-dialog-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+}
+
+.po-dialog-title {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: var(--orange);
+}
+
+.po-dialog-input-row {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 6px;
 }
 
-.po-scale-group {
-  display: flex;
-  align-items: center;
-  gap: 5px;
+.po-dialog-input {
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  padding: 0 10px;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  color: var(--text);
+  background: #070709;
+  border: 1px solid var(--border-hi);
+  border-radius: 6px;
+  outline: none;
+  user-select: text;
+  -webkit-user-select: text;
 }
 
+.po-dialog-input:focus {
+  border-color: var(--orange);
+}
+
+.po-dialog-ext {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.po-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+/* 4. View tabs */
 .po-tabs {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
@@ -611,8 +739,6 @@ body {
 
 /* Mixer panel */
 .po-mix-list {
-  display: flex;
-  flex-direction: column;
   gap: 8px;
   padding: 4px 2px;
 }
@@ -651,11 +777,11 @@ body {
   color: #000;
 }
 
-/* 6. Bottom FX strip */
+/* 6. Bottom Groove & FX 2×2 grid */
 .po-fx {
   display: grid;
-  grid-template-columns: 1.4fr 1fr 1fr;
-  gap: 10px;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px 12px;
   padding: 10px;
   background: var(--chassis);
   border: 1px solid var(--border);

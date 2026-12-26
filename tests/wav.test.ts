@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { encodeWav } from '../src/audio/wav';
+import { encodeWav, sanitizeWavFilename } from '../src/audio/wav';
 
 function readAscii(view: DataView, offset: number, length: number): string {
   let out = '';
@@ -42,5 +42,12 @@ describe('wav encoder', () => {
     // Frame 3: -2.0 clamped to -32768
     expect(view.getInt16(56, true)).toBe(-32768);
     expect(view.getInt16(58, true)).toBe(-32768);
+  });
+
+  it('sanitizes WAV filenames and ensures .wav extension', () => {
+    expect(sanitizeWavFilename('my-beat')).toBe('my-beat.wav');
+    expect(sanitizeWavFilename('wish.WAV')).toBe('wish.WAV');
+    expect(sanitizeWavFilename('  bad/name:*?  ')).toBe('bad-name---.wav');
+    expect(sanitizeWavFilename('   ', 'freebeat-120bpm')).toBe('freebeat-120bpm.wav');
   });
 });
