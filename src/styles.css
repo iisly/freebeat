@@ -1,0 +1,703 @@
+:root {
+  --bg: #000000;
+  --chassis: #0c0c0f;
+  --surface: #141418;
+  --key: #1c1c22;
+  --key-alt: #16161b;
+  --border: #26262f;
+  --border-hi: #3a3a47;
+  --text: #f4f4f6;
+  --muted: #787886;
+  --orange: #ff5500;
+  --amber: #ffb800;
+  --cyan: #00e5ff;
+  --mint: #00e676;
+  --red: #ff2e54;
+  --font-mono: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+  --font-sans: system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans);
+  min-height: 100dvh;
+  overflow-x: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+#app {
+  display: flex;
+  justify-content: center;
+  min-height: 100dvh;
+  padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
+}
+
+.po-shell {
+  width: 100%;
+  max-width: 540px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 10px 14px;
+  background: var(--bg);
+}
+
+/* Shared hardware button / select base */
+.po-btn,
+.po-select,
+.po-num {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text);
+  background: var(--key);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  height: 32px;
+  padding: 0 9px;
+  cursor: pointer;
+  outline: none;
+  transition: background-color 80ms ease, border-color 80ms ease, color 80ms ease;
+}
+
+.po-btn:active {
+  background: #272731;
+}
+
+.po-btn.is-active {
+  background: var(--orange);
+  border-color: var(--orange);
+  color: #000;
+}
+
+.po-btn.is-amber {
+  background: var(--amber);
+  border-color: var(--amber);
+  color: #000;
+}
+
+.po-btn.is-cyan {
+  background: var(--cyan);
+  border-color: var(--cyan);
+  color: #000;
+}
+
+.po-btn.is-mint {
+  background: var(--mint);
+  border-color: var(--mint);
+  color: #000;
+}
+
+.po-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.po-select {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 18px;
+  background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%),
+    linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+  background-position: calc(100% - 10px) 13px, calc(100% - 6px) 13px;
+  background-size: 4px 4px, 4px 4px;
+  background-repeat: no-repeat;
+}
+
+/* 1. Top bar */
+.po-topbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.po-brand {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-right: auto;
+  font-family: var(--font-mono);
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+}
+
+.po-led {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #30303a;
+  box-shadow: none;
+  transition: background-color 80ms ease, box-shadow 80ms ease;
+}
+
+.po-led.is-playing {
+  background: var(--orange);
+  box-shadow: 0 0 8px var(--orange);
+}
+
+.po-preset-select {
+  min-width: 96px;
+  max-width: 118px;
+}
+
+/* 2. Transport row */
+.po-panel {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px;
+  background: var(--chassis);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.po-play {
+  min-width: 74px;
+  height: 36px;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+}
+
+.po-play.is-playing {
+  background: var(--red);
+  border-color: var(--red);
+  color: #000;
+}
+
+.po-bpm-group {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.po-label {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  color: var(--muted);
+  text-transform: uppercase;
+}
+
+.po-num {
+  width: 54px;
+  height: 36px;
+  text-align: center;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  padding: 0 4px;
+  color: var(--orange);
+  background: #070709;
+}
+
+.po-num::-webkit-inner-spin-button,
+.po-num::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.po-num[type='number'] {
+  -moz-appearance: textfield;
+}
+
+.po-tap {
+  height: 36px;
+  padding: 0 10px;
+}
+
+.po-swing-group {
+  flex: 1;
+  min-width: 90px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.po-swing-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.po-val {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Range slider styling */
+.po-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 20px;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.po-slider::-webkit-slider-runnable-track {
+  height: 4px;
+  background: #24242e;
+  border-radius: 2px;
+}
+
+.po-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  margin-top: -5px;
+  border-radius: 50%;
+  background: var(--text);
+  border: 2px solid #000;
+}
+
+.po-slider.accent-orange::-webkit-slider-thumb {
+  background: var(--orange);
+}
+
+.po-slider.accent-cyan::-webkit-slider-thumb {
+  background: var(--cyan);
+}
+
+.po-slider.accent-amber::-webkit-slider-thumb {
+  background: var(--amber);
+}
+
+.po-slider::-moz-range-track {
+  height: 4px;
+  background: #24242e;
+  border-radius: 2px;
+}
+
+.po-slider::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--text);
+  border: 2px solid #000;
+}
+
+.po-slider.accent-orange::-moz-range-thumb {
+  background: var(--orange);
+}
+
+.po-slider.accent-cyan::-moz-range-thumb {
+  background: var(--cyan);
+}
+
+.po-slider.accent-amber::-moz-range-thumb {
+  background: var(--amber);
+}
+
+/* 3. Pattern & Chain bar */
+.po-pat-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 8px;
+  background: var(--chassis);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.po-pat-btns {
+  display: flex;
+  gap: 4px;
+}
+
+.po-pat-btn {
+  position: relative;
+  width: 34px;
+  height: 30px;
+  padding: 0;
+  font-size: 12px;
+}
+
+.po-pat-btn.is-selected {
+  border-color: var(--text);
+  color: var(--text);
+  background: #25252e;
+}
+
+.po-pat-btn.is-playing::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--orange);
+  box-shadow: 0 0 6px var(--orange);
+}
+
+.po-pat-btn.is-copy-target {
+  border-color: var(--amber);
+  color: var(--amber);
+}
+
+.po-pat-actions {
+  margin-left: auto;
+  display: flex;
+  gap: 4px;
+}
+
+.po-pat-actions .po-btn {
+  height: 30px;
+  padding: 0 8px;
+  font-size: 10px;
+}
+
+/* 4. Scale lock & view tabs */
+.po-scale-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.po-scale-group {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.po-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 5px;
+}
+
+.po-tab {
+  height: 32px;
+  font-size: 11px;
+  border-radius: 6px;
+}
+
+.po-tab.is-active {
+  background: var(--text);
+  border-color: var(--text);
+  color: #000;
+}
+
+/* 5. Sequencer stage */
+.po-stage {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  background: var(--chassis);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.po-stage-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 26px;
+}
+
+.po-mode-toggle {
+  height: 26px;
+  padding: 0 10px;
+  font-size: 10px;
+}
+
+/* Shared 16-step playhead LED bar aligned with grid */
+.po-grid-row {
+  display: grid;
+  grid-template-columns: 38px repeat(16, minmax(0, 1fr));
+  gap: 2px;
+  align-items: center;
+}
+
+.po-step-cell-wrap {
+  min-width: 0;
+}
+
+.po-beat-gap {
+  margin-left: 3px;
+}
+
+.po-led-bar {
+  margin-bottom: 2px;
+}
+
+.po-step-led {
+  height: 5px;
+  border-radius: 2px;
+  background: #1b1b22;
+}
+
+.po-step-led.is-beat {
+  background: #2b2b36;
+}
+
+.po-step-led.is-playhead {
+  background: var(--orange);
+  box-shadow: 0 0 6px var(--orange);
+}
+
+/* Track label column */
+.po-row-label {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--muted);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  height: 100%;
+  min-height: 26px;
+  padding: 0 2px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.po-row-label:active {
+  color: var(--text);
+  border-color: var(--border-hi);
+}
+
+.po-row-label.is-muted {
+  opacity: 0.35;
+}
+
+.po-row-label.is-root {
+  color: var(--cyan);
+  border-color: #1c3a42;
+}
+
+/* View panels */
+.po-view {
+  display: none;
+  flex-direction: column;
+  gap: 4px;
+  touch-action: none;
+}
+
+.po-view.is-visible {
+  display: flex;
+}
+
+/* Drum pads */
+.po-drum-row {
+  min-height: 44px;
+}
+
+.po-drum-row .po-row-label {
+  min-height: 44px;
+}
+
+.po-pad {
+  position: relative;
+  height: 44px;
+  width: 100%;
+  padding: 0;
+  border: 1px solid #22222a;
+  border-radius: 4px;
+  background: var(--key-alt);
+  cursor: pointer;
+  touch-action: none;
+}
+
+.po-pad.is-beat {
+  background: #202028;
+}
+
+.po-pad.is-on {
+  background: var(--orange);
+  border-color: var(--orange);
+}
+
+.po-pad.is-accent {
+  background: var(--amber);
+  border-color: #fff2b2;
+}
+
+.po-pad.is-accent::after {
+  content: '';
+  position: absolute;
+  top: 4px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: #000;
+}
+
+.po-pad.is-playhead {
+  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.85);
+}
+
+/* Piano roll (Bass / Synth) */
+.po-roll {
+  gap: 2px;
+}
+
+.po-roll-row {
+  min-height: 22px;
+}
+
+.po-roll-row .po-row-label {
+  min-height: 22px;
+  font-size: 9px;
+  border-radius: 3px;
+}
+
+.po-note {
+  position: relative;
+  height: 22px;
+  width: 100%;
+  padding: 0;
+  border: 1px solid #1e1e26;
+  border-radius: 3px;
+  background: var(--key-alt);
+  cursor: pointer;
+  touch-action: none;
+}
+
+.po-note.is-beat {
+  background: #1f1f27;
+}
+
+.po-note.is-bass-on {
+  background: var(--cyan);
+  border-color: var(--cyan);
+}
+
+.po-note.is-bass-on.is-accent {
+  background: #80f2ff;
+  border-color: #fff;
+}
+
+.po-note.is-synth-on {
+  background: var(--mint);
+  border-color: var(--mint);
+}
+
+.po-note.is-synth-on.is-chord {
+  background: var(--amber);
+  border-color: #fff2b2;
+}
+
+.po-note.is-playhead {
+  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.85);
+}
+
+/* Mixer panel */
+.po-mix-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px 2px;
+}
+
+.po-mix-row {
+  display: grid;
+  grid-template-columns: 42px 1fr 34px 36px;
+  align-items: center;
+  gap: 8px;
+}
+
+.po-mix-name {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.po-mix-val {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--muted);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.po-mute-btn {
+  height: 28px;
+  padding: 0;
+  font-size: 10px;
+}
+
+.po-mute-btn.is-muted {
+  background: var(--red);
+  border-color: var(--red);
+  color: #000;
+}
+
+/* 6. Bottom FX strip */
+.po-fx {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr 1fr;
+  gap: 10px;
+  padding: 10px;
+  background: var(--chassis);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.po-fx-col {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.po-fx-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+@media (max-width: 400px) {
+  .po-shell {
+    padding: 8px 6px 12px;
+    gap: 6px;
+  }
+  .po-grid-row {
+    grid-template-columns: 32px repeat(16, minmax(0, 1fr));
+    gap: 1.5px;
+  }
+  .po-beat-gap {
+    margin-left: 2px;
+  }
+  .po-pad {
+    height: 40px;
+  }
+  .po-drum-row .po-row-label {
+    min-height: 40px;
+    font-size: 9px;
+  }
+  .po-note {
+    height: 20px;
+  }
+  .po-roll-row .po-row-label {
+    min-height: 20px;
+    font-size: 8px;
+  }
+}
