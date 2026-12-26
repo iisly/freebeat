@@ -632,18 +632,18 @@ body {
   display: flex;
 }
 
-/* Drum pads */
+/* Drum pads (6 rows: KCK, SNR, HAT, CLP, RIM, TOM) */
 .po-drum-row {
-  min-height: 44px;
+  min-height: 40px;
 }
 
 .po-drum-row .po-row-label {
-  min-height: 44px;
+  min-height: 40px;
 }
 
 .po-pad {
   position: relative;
-  height: 44px;
+  height: 40px;
   width: 100%;
   padding: 0;
   border: 1px solid #22222a;
@@ -686,7 +686,7 @@ body {
 /* Piano roll (Bass / Synth — 24 rows, 2 full octaves, scrollable) */
 .po-roll {
   gap: 2px;
-  max-height: 296px;
+  max-height: 368px;
   overflow-y: auto;
   overscroll-behavior: contain;
   touch-action: pan-y;
@@ -817,15 +817,18 @@ body {
   color: #000;
 }
 
-/* 6. Bottom Groove & FX 2×2 grid */
+/* Groove & FX 2×2 grid inside MIX tab */
+.po-mix-divider {
+  height: 1px;
+  background: var(--border);
+  margin: 4px 0;
+}
+
 .po-fx {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 8px 12px;
-  padding: 10px;
-  background: var(--chassis);
-  border: 1px solid var(--border);
-  border-radius: 8px;
+  padding: 6px 2px 2px;
 }
 
 .po-fx-col {
@@ -853,10 +856,10 @@ body {
     margin-left: 2px;
   }
   .po-pad {
-    height: 40px;
+    height: 36px;
   }
   .po-drum-row .po-row-label {
-    min-height: 40px;
+    min-height: 36px;
     font-size: 9px;
   }
   .po-note {

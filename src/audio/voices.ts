@@ -23,6 +23,8 @@ const DELAY_SENDS: Partial<Record<TrackId, number>> = {
   snare: 0.14,
   clap: 0.24,
   hat: 0.18,
+  rim: 0.22,
+  tom: 0.14,
   synth: 0.62,
 };
 
@@ -30,6 +32,8 @@ const REVERB_SENDS: Partial<Record<TrackId, number>> = {
   snare: 0.22,
   clap: 0.34,
   hat: 0.14,
+  rim: 0.26,
+  tom: 0.28,
   synth: 0.65,
 };
 
@@ -375,7 +379,142 @@ export function triggerClap(
   noise.stop(endTime);
 }
 
-/** 5. Monophonic synth bass: fundamental triangle + filtered saw pluck / legato sustain */
+/** 5. Rimshot (normal: woody rimshot, accent: perc/woodblock ping) */
+export function triggerRim(
+  ctx: BaseAudioContext,
+  dest: AudioNode,
+  time: number,
+  accent: boolean,
+): void {
+  if (accent) {
+    const oscA = ctx.createOscillator();
+    const oscB = ctx.createOscillator();
+    const bpf = ctx.createBiquadFilter();
+    const gain = createZeroGain(ctx);
+    const endTime = time + 0.12;
+
+    oscA.type = 'triangle';
+    oscA.frequency.setValueAtTime(840, time);
+    oscB.type = 'sine';
+    oscB.frequency.setValueAtTime(1260, time);
+
+    bpf.type = 'bandpass';
+    bpf.frequency.setValueAtTime(1600, time);
+    bpf.Q.value = 1.4;
+
+    gain.gain.setValueAtTime(0, time);
+    gain.gain.linearRampToValueAtTime(0.55, time + 0.002);
+    gain.gain.exponentialRampToValueAtTime(0.001, time + 0.085);
+    gain.gain.linearRampToValueAtTime(0, time + 0.1);
+
+    oscA.connect(bpf);
+    oscB.connect(bpf);
+    bpf.connect(gain);
+    gain.connect(dest);
+
+    oscA.onended = () => {
+      disconnectNodes([oscA, oscB, bpf, gain]);
+    };
+
+    oscA.start(time);
+    oscA.stop(endTime);
+    oscB.start(time);
+    oscB.stop(endTime);
+    return;
+  }
+
+  const body = ctx.createOscillator();
+  const bodyGain = createZeroGain(ctx);
+  const noise = ctx.createBufferSource();
+  noise.buffer = createNoiseBuffer(ctx);
+  const bpf = ctx.createBiquadFilter();
+  const noiseGain = createZeroGain(ctx);
+  const endTime = time + 0.07;
+
+  body.type = 'triangle';
+  body.frequency.setValueAtTime(460, time);
+  body.frequency.exponentialRampToValueAtTime(310, time + 0.032);
+
+  bodyGain.gain.setValueAtTime(0, time);
+  bodyGain.gain.linearRampToValueAtTime(0.52, time + 0.002);
+  bodyGain.gain.exponentialRampToValueAtTime(0.001, time + 0.042);
+  bodyGain.gain.linearRampToValueAtTime(0, time + 0.055);
+
+  bpf.type = 'bandpass';
+  bpf.frequency.setValueAtTime(1750, time);
+  bpf.Q.value = 2.2;
+
+  noiseGain.gain.setValueAtTime(0, time);
+  noiseGain.gain.linearRampToValueAtTime(0.36, time + 0.0015);
+  noiseGain.gain.exponentialRampToValueAtTime(0.001, time + 0.025);
+  noiseGain.gain.linearRampToValueAtTime(0, time + 0.035);
+
+  body.connect(bodyGain);
+  bodyGain.connect(dest);
+  noise.connect(bpf);
+  bpf.connect(noiseGain);
+  noiseGain.connect(dest);
+
+  body.onended = () => {
+    disconnectNodes([body, bodyGain, noise, bpf, noiseGain]);
+  };
+
+  body.start(time);
+  body.stop(endTime);
+  noise.start(time);
+  noise.stop(time + 0.045);
+}
+
+/** 6. Tom (normal: low-mid tom, accent: high tom for fills) */
+export function triggerTom(
+  ctx: BaseAudioContext,
+  dest: AudioNode,
+  time: number,
+  accent: boolean,
+): void {
+  const osc = ctx.createOscillator();
+  const gain = createZeroGain(ctx);
+  const click = ctx.createOscillator();
+  const clickGain = createZeroGain(ctx);
+
+  const startFreq = accent ? 275 : 185;
+  const endFreq = accent ? 140 : 92;
+  const decay = accent ? 0.18 : 0.22;
+  const endTime = time + decay + 0.04;
+
+  osc.type = 'sine';
+  osc.frequency.setValueAtTime(startFreq, time);
+  osc.frequency.exponentialRampToValueAtTime(endFreq, time + (accent ? 0.12 : 0.14));
+
+  gain.gain.setValueAtTime(0, time);
+  gain.gain.linearRampToValueAtTime(accent ? 0.72 : 0.8, time + 0.003);
+  gain.gain.exponentialRampToValueAtTime(0.001, time + decay);
+  gain.gain.linearRampToValueAtTime(0, time + decay + 0.02);
+
+  click.type = 'triangle';
+  click.frequency.setValueAtTime(accent ? 980 : 720, time);
+  click.frequency.exponentialRampToValueAtTime(220, time + 0.016);
+
+  clickGain.gain.setValueAtTime(0, time);
+  clickGain.gain.linearRampToValueAtTime(0.18, time + 0.002);
+  clickGain.gain.linearRampToValueAtTime(0, time + 0.02);
+
+  osc.connect(gain);
+  gain.connect(dest);
+  click.connect(clickGain);
+  clickGain.connect(dest);
+
+  osc.onended = () => {
+    disconnectNodes([osc, gain, click, clickGain]);
+  };
+
+  osc.start(time);
+  osc.stop(endTime);
+  click.start(time);
+  click.stop(time + 0.028);
+}
+
+/** 7. Monophonic synth bass: fundamental triangle + filtered saw pluck / legato sustain */
 export function triggerBass(
   ctx: BaseAudioContext,
   dest: AudioNode,

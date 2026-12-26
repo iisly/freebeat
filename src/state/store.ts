@@ -18,7 +18,7 @@ import {
   type TrackId,
 } from './types';
 
-const STORAGE_KEY = 'freebeat:v1:state';
+const STORAGE_KEY = 'freebeat:state';
 
 export type StateListener = (state: ProjectState) => void;
 
@@ -40,9 +40,8 @@ function isValidStoredState(raw: unknown): raw is ProjectState {
   const s = raw as Partial<ProjectState>;
   if (typeof s.bpm !== 'number' || typeof s.swing !== 'number') return false;
   if (typeof s.root !== 'number' || !SCALES.includes(s.scale as ScaleId)) return false;
-  if (!Array.isArray(s.patterns) || (s.patterns.length !== 4 && s.patterns.length !== PATTERNS)) {
-    return false;
-  }
+  if (!isValidBarLength(s.barCount)) return false;
+  if (!Array.isArray(s.patterns) || s.patterns.length !== PATTERNS) return false;
   if (!s.mixer || typeof s.mixer !== 'object') return false;
   if (!s.fx || typeof s.fx !== 'object') return false;
   for (const id of ALL_TRACKS) {
@@ -61,20 +60,6 @@ function isValidStoredState(raw: unknown): raw is ProjectState {
   return true;
 }
 
-function migrateStoredState(parsed: ProjectState): ProjectState {
-  const cloned = cloneState(parsed);
-  while (cloned.patterns.length < PATTERNS) {
-    cloned.patterns.push(createEmptyPattern());
-  }
-  if (cloned.patterns.length > PATTERNS) {
-    cloned.patterns = cloned.patterns.slice(0, PATTERNS);
-  }
-  const barCount: BarLength = isValidBarLength(cloned.barCount) ? cloned.barCount : 4;
-  cloned.barCount = barCount;
-  cloned.activePattern = Math.trunc(clamp(cloned.activePattern ?? 0, 0, barCount - 1));
-  return cloned;
-}
-
 function loadInitialState(): ProjectState {
   // 1. URL hash takes priority when sharing a link
   if (typeof window !== 'undefined' && window.location.hash) {
@@ -89,7 +74,7 @@ function loadInitialState(): ProjectState {
       if (saved) {
         const parsed: unknown = JSON.parse(saved);
         if (isValidStoredState(parsed)) {
-          return migrateStoredState(parsed);
+          return cloneState(parsed);
         }
       }
     } catch {

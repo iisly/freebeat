@@ -5,10 +5,10 @@ export const NOTE_ROWS = 24;
 export const BAR_LENGTHS = [4, 8, 16] as const;
 export type BarLength = (typeof BAR_LENGTHS)[number];
 
-export const DRUM_TRACKS = ['kick', 'snare', 'hat', 'clap'] as const;
+export const DRUM_TRACKS = ['kick', 'snare', 'hat', 'clap', 'rim', 'tom'] as const;
 export type DrumTrackId = (typeof DRUM_TRACKS)[number];
 
-export const ALL_TRACKS = ['kick', 'snare', 'hat', 'clap', 'bass', 'synth'] as const;
+export const ALL_TRACKS = ['kick', 'snare', 'hat', 'clap', 'rim', 'tom', 'bass', 'synth'] as const;
 export type TrackId = (typeof ALL_TRACKS)[number];
 
 export const SCALES = ['minor', 'major', 'pentatonic', 'chromatic'] as const;
@@ -68,6 +68,8 @@ export const TRACK_LABELS: Record<TrackId, string> = {
   snare: 'SNR',
   hat: 'HAT',
   clap: 'CLP',
+  rim: 'RIM',
+  tom: 'TOM',
   bass: 'BAS',
   synth: 'SYN',
 };

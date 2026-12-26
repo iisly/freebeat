@@ -138,7 +138,6 @@ export class FreebeatApp {
   private paintLastStep = -1;
   private longPressTimer: ReturnType<typeof setTimeout> | null = null;
   private longPressFired = false;
-  private shareResetTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(root: HTMLElement, store: Store, engine: AudioEngine) {
     this.root = root;
@@ -473,8 +472,8 @@ export class FreebeatApp {
 
     stage.append(stageHead, ledBar, drumsView, this.viewPanels.bass, this.viewPanels.synth, mixView);
 
-    // 6. Bottom Groove & FX 2×2 grid
-    const fxBar = el('section', 'po-fx');
+    // 6. Groove & FX 2×2 grid (lives inside MIX tab)
+    const fxBar = el('div', 'po-fx');
 
     const makeFxCol = (
       labelText: string,
@@ -523,6 +522,7 @@ export class FreebeatApp {
     this.reverbVal = rev.val;
 
     fxBar.append(flt.col, swgCol, dly.col, rev.col);
+    mixView.append(el('div', 'po-mix-divider'), fxBar);
 
     // OLED WAV filename dialog (single-mount)
     this.wavDialog = document.createElement('dialog');
@@ -551,7 +551,7 @@ export class FreebeatApp {
     wavForm.append(wavTitle, wavInputRow, wavActions);
     this.wavDialog.append(wavForm);
 
-    shell.append(topbar, transport, patRow, tabs, stage, fxBar, this.wavDialog);
+    shell.append(topbar, transport, patRow, tabs, stage, this.wavDialog);
     this.root.append(shell);
     this.switchTab('drums');
   }
@@ -817,7 +817,7 @@ export class FreebeatApp {
       this.stageHint.textContent = 'DRAG=TIE';
       this.updateOctBtnLabel();
     } else {
-      this.stageHint.textContent = 'LEVEL · MUTE';
+      this.stageHint.textContent = 'MIX · FX';
     }
   }
 
@@ -1126,11 +1126,6 @@ export class FreebeatApp {
     if (navigator.clipboard && navigator.clipboard.writeText) {
       void navigator.clipboard.writeText(url).catch(() => {});
     }
-    this.shareBtn.classList.add('is-mint');
-    if (this.shareResetTimer !== null) clearTimeout(this.shareResetTimer);
-    this.shareResetTimer = setTimeout(() => {
-      this.shareBtn.classList.remove('is-mint');
-    }, 500);
   }
 
   private openWavDialog(): void {

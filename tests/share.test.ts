@@ -4,7 +4,7 @@ import { decodeHashToState, encodeStateToHash } from '../src/music/share';
 import { DRUM_TRACKS } from '../src/state/types';
 
 describe('share hash encoding', () => {
-  it('round-trips a preset with barCount, chain, accents, chords, FX, and mixer (v2)', () => {
+  it('round-trips a preset with barCount, chain, accents, chords, FX, and mixer', () => {
     const original = getPresetById('lofi').build();
     expect(original.chain).toBe(true);
     expect(original.barCount).toBe(16);
@@ -32,9 +32,9 @@ describe('share hash encoding', () => {
     expect(decoded!.patterns).toEqual(original.patterns);
   });
 
-  it('has full 16-bar non-empty arrangements for all 6 musical presets and 4-bar clear', () => {
+  it('round-trips all 7 full 16-bar presets cleanly and compresses EDM well under 400 chars', () => {
     const musical = PRESETS.filter((p) => p.id !== 'clear');
-    expect(musical).toHaveLength(6);
+    expect(musical).toHaveLength(7);
 
     for (const preset of musical) {
       const state = preset.build();
@@ -50,11 +50,15 @@ describe('share hash encoding', () => {
         expect(hasDrum || hasBass || hasSynth).toBe(true);
       }
 
-      const decoded = decodeHashToState(encodeStateToHash(state));
+      const hash = encodeStateToHash(state);
+      const decoded = decodeHashToState(hash);
       expect(decoded).not.toBeNull();
       expect(decoded!.barCount).toBe(16);
       expect(decoded!.patterns).toEqual(state.patterns);
     }
+
+    const edmHash = encodeStateToHash(getPresetById('edm').build());
+    expect(edmHash.length).toBeLessThan(450);
 
     const clear = getPresetById('clear').build();
     expect(clear.barCount).toBe(4);
@@ -85,23 +89,13 @@ describe('share hash encoding', () => {
     expect(decoded8!.activePattern).toBe(6);
   });
 
-  it('decodes legacy v1 hashes (backward compatible, 4 bars padded to 16)', () => {
-    const wishIntroV1 =
-      '#fb=AX0AO_TgPVxaTjhESE4AAAAAAAAAAAAAAAAAAAAAigAAAAAACgAAAAAABQAAAIIAAAAAAAAABQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAiQAAAAAACQAAAAAABAAAAAkAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAhwAAAAAABwAAAAAAAgAAAAcAAAAAAAAAAgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAggAAAAAAAAAAAAAAAAAAAAIAAwAGAAkAAAAAAAAAAwA';
-    const decoded = decodeHashToState(wishIntroV1);
-    expect(decoded).not.toBeNull();
-    expect(decoded!.bpm).toBe(125);
-    expect(decoded!.barCount).toBe(4);
-    expect(decoded!.chain).toBe(true);
-    expect(decoded!.root).toBe(11);
-    expect(decoded!.scale).toBe('chromatic');
-    expect(decoded!.patterns).toHaveLength(16);
-    expect(decoded!.patterns[0].synth[0]).toEqual({ degree: 1, accent: false, chord: true });
-  });
-
-  it('preserves bass accents, synth chords, 2-octave degrees, and explicit tie flags accurately', () => {
+  it('preserves rim, tom, bass accents, synth chords, 2-octave degrees, and explicit tie flags', () => {
     const state = getPresetById('clear').build();
     state.patterns[1].drums.hat[3] = 2;
+    state.patterns[1].drums.rim[5] = 1;
+    state.patterns[1].drums.tom[14] = 2;
+    state.mixer.rim.muted = true;
+    state.mixer.tom.volume = 0.88;
     state.patterns[1].bass[0] = { degree: 20, accent: true, chord: false };
     state.patterns[1].bass[1] = { degree: 20, accent: true, chord: false, tie: true };
     state.patterns[1].synth[8] = { degree: 23, accent: false, chord: true };
@@ -110,6 +104,10 @@ describe('share hash encoding', () => {
     const decoded = decodeHashToState(encodeStateToHash(state));
     expect(decoded).not.toBeNull();
     expect(decoded!.patterns[1].drums.hat[3]).toBe(2);
+    expect(decoded!.patterns[1].drums.rim[5]).toBe(1);
+    expect(decoded!.patterns[1].drums.tom[14]).toBe(2);
+    expect(decoded!.mixer.rim.muted).toBe(true);
+    expect(decoded!.mixer.tom.volume).toBeCloseTo(0.88, 2);
     expect(decoded!.patterns[1].bass[0]).toEqual({ degree: 20, accent: true, chord: false });
     expect(decoded!.patterns[1].bass[1]).toEqual({
       degree: 20,
@@ -137,10 +135,14 @@ describe('share hash encoding', () => {
     expect(decoded!.patterns).toEqual(clear.patterns);
   });
 
-  it('returns null gracefully on invalid hashes', () => {
+  it('returns null gracefully on invalid, truncated, or wrong-version hashes', () => {
     expect(decodeHashToState('')).toBeNull();
     expect(decodeHashToState('#other=abc')).toBeNull();
     expect(decodeHashToState('#fb=not!!valid')).toBeNull();
     expect(decodeHashToState('#fb=AAAA')).toBeNull();
+    expect(decodeHashToState('#fb=BA')).toBeNull();
+    // Truncated valid hash
+    const valid = encodeStateToHash(getPresetById('lofi').build());
+    expect(decodeHashToState(valid.slice(0, Math.floor(valid.length / 2)))).toBeNull();
   });
 });

@@ -16,11 +16,10 @@ import { createEmptyPattern } from './presets';
 import { clamp, MAX_BPM, MAX_SWING, MIN_BPM, MIN_SWING } from './timing';
 
 const HASH_PREFIX = '#fb=';
-const FORMAT_VERSION_V1 = 1;
-const FORMAT_VERSION_V2 = 2;
-const HEADER_BYTES_V1 = 14;
-const HEADER_BYTES_V2 = 16;
-const PATTERN_BYTES = 48;
+const FORMAT_VERSION = 1;
+const HEADER_BYTES = 17; // bpm, swing, key/scale/bars, active/chain, maskLo, maskHi, 3 fx, 8 mixer
+const PATTERN_BYTES = 56; // 6 drums × 4 + 16 bass + 16 synth
+const MAX_RAW_BYTES = HEADER_BYTES + PATTERNS * PATTERN_BYTES;
 
 function barCountToCode(count: BarLength): number {
   if (count === 16) return 2;
@@ -66,6 +65,88 @@ function base64UrlToBytes(str: string): Uint8Array | null {
   }
 }
 
+/**
+ * Compact synchronous LZ77 codec:
+ * - 0x00..0x7f: literal run of (tag + 1) bytes (1..128)
+ * - 0x80..0xff: 2-byte match, len = ((tag >> 3) & 0x0f) + 3 (3..18),
+ *               dist = (((tag & 0x07) << 8) | nextByte) + 1 (1..2048)
+ */
+function compressLz(src: Uint8Array): Uint8Array {
+  const out: number[] = [];
+  const lit: number[] = [];
+
+  const flushLiterals = (): void => {
+    let pos = 0;
+    while (pos < lit.length) {
+      const chunk = Math.min(128, lit.length - pos);
+      out.push(chunk - 1);
+      for (let k = 0; k < chunk; k++) out.push(lit[pos + k]);
+      pos += chunk;
+    }
+    lit.length = 0;
+  };
+
+  let i = 0;
+  while (i < src.length) {
+    let bestLen = 0;
+    let bestDist = 0;
+    const winStart = Math.max(0, i - 2048);
+    const maxMatch = Math.min(18, src.length - i);
+
+    if (maxMatch >= 3) {
+      for (let j = i - 1; j >= winStart; j--) {
+        let len = 0;
+        while (len < maxMatch && src[j + len] === src[i + len]) {
+          len++;
+        }
+        if (len > bestLen) {
+          bestLen = len;
+          bestDist = i - j;
+          if (bestLen === maxMatch) break;
+        }
+      }
+    }
+
+    if (bestLen >= 3) {
+      flushLiterals();
+      const distCode = bestDist - 1;
+      out.push(0x80 | ((bestLen - 3) << 3) | ((distCode >> 8) & 0x07));
+      out.push(distCode & 0xff);
+      i += bestLen;
+    } else {
+      lit.push(src[i++]);
+    }
+  }
+
+  flushLiterals();
+  return new Uint8Array(out);
+}
+
+function decompressLz(src: Uint8Array, maxLen: number): Uint8Array | null {
+  const out: number[] = [];
+  let i = 0;
+
+  while (i < src.length) {
+    const tag = src[i++];
+    if ((tag & 0x80) === 0) {
+      const count = tag + 1;
+      if (i + count > src.length || out.length + count > maxLen) return null;
+      for (let k = 0; k < count; k++) out.push(src[i++]);
+    } else {
+      if (i >= src.length) return null;
+      const len = ((tag >> 3) & 0x0f) + 3;
+      const dist = (((tag & 0x07) << 8) | src[i++]) + 1;
+      if (dist <= 0 || dist > out.length || out.length + len > maxLen) return null;
+      // Copy byte-by-byte so overlapping runs (dist < len) expand naturally
+      for (let k = 0; k < len; k++) {
+        out.push(out[out.length - dist]);
+      }
+    }
+  }
+
+  return new Uint8Array(out);
+}
+
 export function encodeStateToHash(state: ProjectState): string {
   let patternMask = 0;
   let nonEmptyCount = 0;
@@ -77,37 +158,35 @@ export function encodeStateToHash(state: ProjectState): string {
     }
   }
 
-  const totalBytes = HEADER_BYTES_V2 + nonEmptyCount * PATTERN_BYTES;
-  const bytes = new Uint8Array(totalBytes);
-
+  const raw = new Uint8Array(HEADER_BYTES + nonEmptyCount * PATTERN_BYTES);
   const scaleIdx = Math.max(0, SCALES.indexOf(state.scale));
   const barCode = barCountToCode(state.barCount);
-  bytes[0] = FORMAT_VERSION_V2;
-  bytes[1] = Math.round(clamp(state.bpm, MIN_BPM, MAX_BPM));
-  bytes[2] = Math.round(clamp(state.swing, MIN_SWING, MAX_SWING));
-  bytes[3] =
+
+  raw[0] = Math.round(clamp(state.bpm, MIN_BPM, MAX_BPM));
+  raw[1] = Math.round(clamp(state.swing, MIN_SWING, MAX_SWING));
+  raw[2] =
     ((Math.trunc(state.root) & 0x0f) % 12) |
     ((scaleIdx & 0x03) << 4) |
     ((barCode & 0x03) << 6);
-  bytes[4] = (Math.trunc(state.activePattern) & 0x0f) | (state.chain ? 0x10 : 0);
-  bytes[5] = patternMask & 0xff;
-  bytes[6] = (patternMask >> 8) & 0xff;
-  bytes[7] = Math.round(clamp(state.fx.filter, 0, 1) * 255);
-  bytes[8] = Math.round(clamp(state.fx.delay, 0, 1) * 255);
-  bytes[9] = Math.round(clamp(state.fx.reverb, 0, 1) * 255);
+  raw[3] = (Math.trunc(state.activePattern) & 0x0f) | (state.chain ? 0x10 : 0);
+  raw[4] = patternMask & 0xff;
+  raw[5] = (patternMask >> 8) & 0xff;
+  raw[6] = Math.round(clamp(state.fx.filter, 0, 1) * 255);
+  raw[7] = Math.round(clamp(state.fx.delay, 0, 1) * 255);
+  raw[8] = Math.round(clamp(state.fx.reverb, 0, 1) * 255);
 
   for (let t = 0; t < ALL_TRACKS.length; t++) {
     const ch = state.mixer[ALL_TRACKS[t]];
     const vol = Math.round(clamp(ch.volume, 0, 1) * 100) & 0x7f;
-    bytes[10 + t] = vol | (ch.muted ? 0x80 : 0);
+    raw[9 + t] = vol | (ch.muted ? 0x80 : 0);
   }
 
-  let offset = HEADER_BYTES_V2;
+  let offset = HEADER_BYTES;
   for (let i = 0; i < PATTERNS; i++) {
     if ((patternMask & (1 << i)) === 0) continue;
     const p = state.patterns[i];
 
-    // 4 drums × 4 bytes = 16 bytes (2 bits per step)
+    // 6 drums × 4 bytes = 24 bytes (2 bits per step)
     for (const id of DRUM_TRACKS) {
       const steps = p.drums[id];
       for (let b = 0; b < 4; b++) {
@@ -116,7 +195,7 @@ export function encodeStateToHash(state: ProjectState): string {
           const val = (steps[b * 4 + s] ?? 0) & 0x03;
           packed |= val << (s * 2);
         }
-        bytes[offset++] = packed;
+        raw[offset++] = packed;
       }
     }
 
@@ -124,10 +203,10 @@ export function encodeStateToHash(state: ProjectState): string {
     for (let s = 0; s < STEPS; s++) {
       const note = p.bass[s];
       if (!note) {
-        bytes[offset++] = 0;
+        raw[offset++] = 0;
       } else {
         const deg = (Math.trunc(clamp(note.degree, 0, NOTE_ROWS - 1)) + 1) & 0x3f;
-        bytes[offset++] = deg | (note.tie ? 0x40 : 0) | (note.accent ? 0x80 : 0);
+        raw[offset++] = deg | (note.tie ? 0x40 : 0) | (note.accent ? 0x80 : 0);
       }
     }
 
@@ -135,62 +214,20 @@ export function encodeStateToHash(state: ProjectState): string {
     for (let s = 0; s < STEPS; s++) {
       const note = p.synth[s];
       if (!note) {
-        bytes[offset++] = 0;
+        raw[offset++] = 0;
       } else {
         const deg = (Math.trunc(clamp(note.degree, 0, NOTE_ROWS - 1)) + 1) & 0x3f;
-        bytes[offset++] = deg | (note.tie ? 0x40 : 0) | (note.chord ? 0x80 : 0);
+        raw[offset++] = deg | (note.tie ? 0x40 : 0) | (note.chord ? 0x80 : 0);
       }
     }
   }
 
-  return `${HASH_PREFIX}${bytesToBase64Url(bytes)}`;
-}
+  const compressed = compressLz(raw);
+  const frame = new Uint8Array(1 + compressed.length);
+  frame[0] = FORMAT_VERSION;
+  frame.set(compressed, 1);
 
-function readPatterns(bytes: Uint8Array, startOffset: number, patternMask: number): PatternData[] {
-  const patterns: PatternData[] = [];
-  let offset = startOffset;
-  for (let i = 0; i < PATTERNS; i++) {
-    const p = createEmptyPattern();
-    if ((patternMask & (1 << i)) !== 0) {
-      for (const id of DRUM_TRACKS) {
-        for (let b = 0; b < 4; b++) {
-          const packed = bytes[offset++];
-          for (let s = 0; s < 4; s++) {
-            const val = (packed >> (s * 2)) & 0x03;
-            p.drums[id][b * 4 + s] = (val === 2 ? 2 : val === 1 ? 1 : 0) as DrumStep;
-          }
-        }
-      }
-      for (let s = 0; s < STEPS; s++) {
-        const raw = bytes[offset++];
-        if (raw !== 0) {
-          const degree = clamp((raw & 0x3f) - 1, 0, NOTE_ROWS - 1);
-          const note: { degree: number; accent: boolean; chord: boolean; tie?: boolean } = {
-            degree,
-            accent: (raw & 0x80) !== 0,
-            chord: false,
-          };
-          if ((raw & 0x40) !== 0) note.tie = true;
-          p.bass[s] = note;
-        }
-      }
-      for (let s = 0; s < STEPS; s++) {
-        const raw = bytes[offset++];
-        if (raw !== 0) {
-          const degree = clamp((raw & 0x3f) - 1, 0, NOTE_ROWS - 1);
-          const note: { degree: number; accent: boolean; chord: boolean; tie?: boolean } = {
-            degree,
-            accent: false,
-            chord: (raw & 0x80) !== 0,
-          };
-          if ((raw & 0x40) !== 0) note.tie = true;
-          p.synth[s] = note;
-        }
-      }
-    }
-    patterns.push(p);
-  }
-  return patterns;
+  return `${HASH_PREFIX}${bytesToBase64Url(frame)}`;
 }
 
 export function decodeHashToState(hash: string): ProjectState | null {
@@ -203,108 +240,101 @@ export function decodeHashToState(hash: string): ProjectState | null {
       : null;
 
   if (!payload) return null;
-  const bytes = base64UrlToBytes(payload);
-  if (!bytes || bytes.length < HEADER_BYTES_V1) return null;
+  const frame = base64UrlToBytes(payload);
+  if (!frame || frame.length < 2 || frame[0] !== FORMAT_VERSION) return null;
 
-  const version = bytes[0];
-  if (version === FORMAT_VERSION_V1) {
-    const bpm = clamp(bytes[1], MIN_BPM, MAX_BPM);
-    const swing = clamp(bytes[2], MIN_SWING, MAX_SWING);
-    const root = (bytes[3] & 0x0f) % 12;
-    const scaleIdx = (bytes[3] >> 4) & 0x03;
-    const scale = SCALES[scaleIdx] ?? 'minor';
+  const raw = decompressLz(frame.subarray(1), MAX_RAW_BYTES);
+  if (!raw || raw.length < HEADER_BYTES) return null;
 
-    const activePattern = bytes[4] & 0x03;
-    const chain = (bytes[4] & 0x04) !== 0;
-    const patternMask = (bytes[4] >> 4) & 0x0f;
+  const bpm = clamp(raw[0], MIN_BPM, MAX_BPM);
+  const swing = clamp(raw[1], MIN_SWING, MAX_SWING);
+  const root = (raw[2] & 0x0f) % 12;
+  const scaleIdx = (raw[2] >> 4) & 0x03;
+  const scale = SCALES[scaleIdx] ?? 'minor';
+  const barCount = codeToBarCount((raw[2] >> 6) & 0x03);
 
-    let nonEmptyCount = 0;
-    for (let i = 0; i < 4; i++) {
-      if ((patternMask & (1 << i)) !== 0) nonEmptyCount++;
-    }
-    if (bytes.length !== HEADER_BYTES_V1 + nonEmptyCount * PATTERN_BYTES) {
-      return null;
-    }
+  const activePattern = clamp(raw[3] & 0x0f, 0, barCount - 1);
+  const chain = (raw[3] & 0x10) !== 0;
+  const patternMask = raw[4] | (raw[5] << 8);
 
-    const fx = {
-      filter: bytes[5] / 255,
-      delay: bytes[6] / 255,
-      reverb: bytes[7] / 255,
-    };
+  let nonEmptyCount = 0;
+  for (let i = 0; i < PATTERNS; i++) {
+    if ((patternMask & (1 << i)) !== 0) nonEmptyCount++;
+  }
+  if (raw.length !== HEADER_BYTES + nonEmptyCount * PATTERN_BYTES) {
+    return null;
+  }
 
-    const mixer = {} as Record<TrackId, MixerChannel>;
-    for (let t = 0; t < ALL_TRACKS.length; t++) {
-      const raw = bytes[8 + t];
-      const vol = clamp((raw & 0x7f) / 100, 0, 1);
-      const muted = (raw & 0x80) !== 0;
-      mixer[ALL_TRACKS[t]] = { volume: vol, muted };
-    }
+  const fx = {
+    filter: raw[6] / 255,
+    delay: raw[7] / 255,
+    reverb: raw[8] / 255,
+  };
 
-    return {
-      bpm,
-      swing,
-      root,
-      scale,
-      activePattern,
-      barCount: 4,
-      chain,
-      patterns: readPatterns(bytes, HEADER_BYTES_V1, patternMask),
-      mixer,
-      fx,
-      presetId: 'custom',
+  const mixer = {} as Record<TrackId, MixerChannel>;
+  for (let t = 0; t < ALL_TRACKS.length; t++) {
+    const byte = raw[9 + t];
+    mixer[ALL_TRACKS[t]] = {
+      volume: clamp((byte & 0x7f) / 100, 0, 1),
+      muted: (byte & 0x80) !== 0,
     };
   }
 
-  if (version === FORMAT_VERSION_V2) {
-    if (bytes.length < HEADER_BYTES_V2) return null;
-
-    const bpm = clamp(bytes[1], MIN_BPM, MAX_BPM);
-    const swing = clamp(bytes[2], MIN_SWING, MAX_SWING);
-    const root = (bytes[3] & 0x0f) % 12;
-    const scaleIdx = (bytes[3] >> 4) & 0x03;
-    const scale = SCALES[scaleIdx] ?? 'minor';
-    const barCount = codeToBarCount((bytes[3] >> 6) & 0x03);
-
-    const activePattern = clamp(bytes[4] & 0x0f, 0, barCount - 1);
-    const chain = (bytes[4] & 0x10) !== 0;
-    const patternMask = bytes[5] | (bytes[6] << 8);
-
-    let nonEmptyCount = 0;
-    for (let i = 0; i < PATTERNS; i++) {
-      if ((patternMask & (1 << i)) !== 0) nonEmptyCount++;
+  const patterns: PatternData[] = [];
+  let offset = HEADER_BYTES;
+  for (let i = 0; i < PATTERNS; i++) {
+    const p = createEmptyPattern();
+    if ((patternMask & (1 << i)) !== 0) {
+      for (const id of DRUM_TRACKS) {
+        for (let b = 0; b < 4; b++) {
+          const packed = raw[offset++];
+          for (let s = 0; s < 4; s++) {
+            const val = (packed >> (s * 2)) & 0x03;
+            p.drums[id][b * 4 + s] = (val === 2 ? 2 : val === 1 ? 1 : 0) as DrumStep;
+          }
+        }
+      }
+      for (let s = 0; s < STEPS; s++) {
+        const byte = raw[offset++];
+        if (byte !== 0) {
+          const degree = clamp((byte & 0x3f) - 1, 0, NOTE_ROWS - 1);
+          const note: { degree: number; accent: boolean; chord: boolean; tie?: boolean } = {
+            degree,
+            accent: (byte & 0x80) !== 0,
+            chord: false,
+          };
+          if ((byte & 0x40) !== 0) note.tie = true;
+          p.bass[s] = note;
+        }
+      }
+      for (let s = 0; s < STEPS; s++) {
+        const byte = raw[offset++];
+        if (byte !== 0) {
+          const degree = clamp((byte & 0x3f) - 1, 0, NOTE_ROWS - 1);
+          const note: { degree: number; accent: boolean; chord: boolean; tie?: boolean } = {
+            degree,
+            accent: false,
+            chord: (byte & 0x80) !== 0,
+          };
+          if ((byte & 0x40) !== 0) note.tie = true;
+          p.synth[s] = note;
+        }
+      }
     }
-    if (bytes.length !== HEADER_BYTES_V2 + nonEmptyCount * PATTERN_BYTES) {
-      return null;
-    }
-
-    const fx = {
-      filter: bytes[7] / 255,
-      delay: bytes[8] / 255,
-      reverb: bytes[9] / 255,
-    };
-
-    const mixer = {} as Record<TrackId, MixerChannel>;
-    for (let t = 0; t < ALL_TRACKS.length; t++) {
-      const raw = bytes[10 + t];
-      const vol = clamp((raw & 0x7f) / 100, 0, 1);
-      const muted = (raw & 0x80) !== 0;
-      mixer[ALL_TRACKS[t]] = { volume: vol, muted };
-    }
-
-    return {
-      bpm,
-      swing,
-      root,
-      scale,
-      activePattern,
-      barCount,
-      chain,
-      patterns: readPatterns(bytes, HEADER_BYTES_V2, patternMask),
-      mixer,
-      fx,
-      presetId: 'custom',
-    };
+    patterns.push(p);
   }
 
-  return null;
+  return {
+    bpm,
+    swing,
+    root,
+    scale,
+    activePattern,
+    barCount,
+    chain,
+    patterns,
+    mixer,
+    fx,
+    presetId: 'custom',
+  };
 }

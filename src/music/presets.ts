@@ -22,6 +22,8 @@ export function createEmptyPattern(): PatternData {
       snare: new Array<DrumStep>(STEPS).fill(0),
       hat: new Array<DrumStep>(STEPS).fill(0),
       clap: new Array<DrumStep>(STEPS).fill(0),
+      rim: new Array<DrumStep>(STEPS).fill(0),
+      tom: new Array<DrumStep>(STEPS).fill(0),
     },
     bass: new Array<MelodicStep | null>(STEPS).fill(null),
     synth: new Array<MelodicStep | null>(STEPS).fill(null),
@@ -46,6 +48,8 @@ export function defaultMixer(): Record<TrackId, MixerChannel> {
     snare: { volume: 0.78, muted: false },
     hat: { volume: 0.56, muted: false },
     clap: { volume: 0.68, muted: false },
+    rim: { volume: 0.64, muted: false },
+    tom: { volume: 0.74, muted: false },
     bass: { volume: 0.76, muted: false },
     synth: { volume: 0.62, muted: false },
   };
@@ -84,11 +88,30 @@ function makeMelodic(entries: Array<[number, number, boolean?, boolean?]>): (Mel
   return out;
 }
 
+function makeTiedRuns(
+  runs: Array<[number, number, number, boolean?, boolean?]>,
+): (MelodicStep | null)[] {
+  const out = new Array<MelodicStep | null>(STEPS).fill(null);
+  for (const [start, len, degree, accent = false, chord = false] of runs) {
+    if (degree < 0 || degree >= NOTE_ROWS) continue;
+    for (let i = 0; i < len; i++) {
+      const step = start + i;
+      if (step < 0 || step >= STEPS) break;
+      const note: MelodicStep = { degree, accent, chord };
+      if (i > 0) note.tie = true;
+      out[step] = note;
+    }
+  }
+  return out;
+}
+
 function pat(spec: {
   k?: string;
   s?: string;
   h?: string;
   c?: string;
+  r?: string;
+  t?: string;
   b?: Array<[number, number, boolean?]>;
   y?: Array<[number, number, boolean?, boolean?]>;
 }): PatternData {
@@ -98,6 +121,8 @@ function pat(spec: {
       snare: parseDrums(spec.s ?? ''),
       hat: parseDrums(spec.h ?? ''),
       clap: parseDrums(spec.c ?? ''),
+      rim: parseDrums(spec.r ?? ''),
+      tom: parseDrums(spec.t ?? ''),
     },
     bass: makeMelodic((spec.b ?? []).map(([step, deg, acc]) => [step, deg, Boolean(acc), false])),
     synth: makeMelodic((spec.y ?? []).map(([step, deg, acc, ch]) => [step, deg, Boolean(acc), Boolean(ch)])),
@@ -178,6 +203,7 @@ export const PRESETS: readonly PresetDefinition[] = [
             s: '.... 1... .... 1...',
             h: '1.1. 1.2. 1.1. 1.1.',
             c: '.... .... .... ..1.',
+            r: '..1. .... ...2 ..1.',
             b: [[0, 0, true], [6, 0], [10, 4], [14, 3]],
             y: [[0, 2, false, true], [8, 4, false, true], [14, 5]],
           }),
@@ -235,6 +261,7 @@ export const PRESETS: readonly PresetDefinition[] = [
             s: '.... 1... .11. 2112',
             h: '1.11 1.2. 111. ....',
             c: '.... .... .... 2...',
+            t: '.... .... ..2. 11..',
             b: [[0, 4, true], [6, 4], [10, 6], [12, 7, true], [15, 4]],
             y: [[0, 4, false, true], [6, 8], [8, 6, false, true], [12, 9], [14, 7]],
           }),
@@ -390,6 +417,7 @@ export const PRESETS: readonly PresetDefinition[] = [
             s: '.... 2... .111 2122',
             h: '111. 1.2. .... ....',
             c: '.... 1... .... 2...',
+            t: '.... .... ..22 11..',
             b: [[0, 4, true], [7, 4], [10, 6], [12, 4]],
             y: [[0, 4, false, true], [8, 7, false, true]],
           }),
@@ -488,6 +516,7 @@ export const PRESETS: readonly PresetDefinition[] = [
             s: '.... .... 2... ....',
             h: '1111 1121 1111 1112',
             c: '.... .... 2... ....',
+            r: '...1 ..2. ...1 ..2.',
             b: [[0, 0, true], [6, 0], [11, 2], [13, 0]],
             y: [[0, 4, false, true], [6, 5], [10, 7], [14, 4]],
           }),
@@ -643,6 +672,7 @@ export const PRESETS: readonly PresetDefinition[] = [
             s: '.... .... .... ...1',
             h: '..2. ..2. ..2. ..2.',
             c: '.... 2... .... 2...',
+            r: '...1 ..1. ...1 ..2.',
             b: [[2, 0, true], [6, 0], [10, 2], [14, 3, true]],
             y: [[0, 0, false, true], [3, 0, false, true], [6, 2, false, true], [12, 4, false, true]],
           }),
@@ -700,6 +730,7 @@ export const PRESETS: readonly PresetDefinition[] = [
             s: '.... ...1 1.1. 2122',
             h: '112. 112. ..2. ....',
             c: '.... 2... ..2. 2.22',
+            t: '.... .... 2.2. 1111',
             b: [[2, 4, true], [6, 4], [10, 6], [14, 7, true]],
             y: [[0, 4, false, true], [6, 6, false, true], [12, 7, false, true]],
           }),
@@ -855,6 +886,7 @@ export const PRESETS: readonly PresetDefinition[] = [
             s: '.... 2... 1111 2222',
             h: '1.2. 1.2. .... ....',
             c: '.... 1... .... 2...',
+            t: '.... .... 2211 11..',
             b: [[0, 3, true], [4, 4], [8, 5, true], [12, 7, true]],
             y: [[0, 3, false, true], [4, 4, false, true], [8, 5, false, true], [12, 7]],
           }),
@@ -1076,6 +1108,7 @@ export const PRESETS: readonly PresetDefinition[] = [
             s: '.... 2.11 1111 2222',
             h: '112. 112. .... ....',
             c: '.... 2... 2.2. 2222',
+            t: '.... .... 2222 1111',
             b: [[0, 4, true], [2, 4], [4, 6], [6, 4], [8, 4, true], [12, 7]],
             y: [[0, 4, false, true], [4, 6, false, true], [8, 4, false, true], [12, 11]],
           }),
@@ -1084,7 +1117,84 @@ export const PRESETS: readonly PresetDefinition[] = [
   },
 
   // ---------------------------------------------------------------------------
-  // 7. CLEAR — Clean 4-bar blank canvas
+  // 7. EDM — 125 BPM, Swing 13%, C Chromatic (16 bars: synth intro -> house drop)
+  // ---------------------------------------------------------------------------
+  {
+    id: 'edm',
+    label: 'EDM',
+    build: () => {
+      const synthRuns: Array<Array<[number, number, number]>> = [
+        [[0, 6, 19], [8, 6, 15]],
+        [[0, 6, 19], [8, 6, 11]],
+        [[0, 6, 17], [8, 6, 10]],
+        [[0, 2, 4], [2, 2, 10], [4, 2, 12], [6, 2, 13], [12, 4, 15]],
+        [[0, 6, 12], [8, 6, 19]],
+        [[0, 6, 11], [8, 6, 20]],
+        [[0, 14, 19]],
+        [[8, 2, 12], [10, 2, 14], [12, 2, 15], [14, 2, 17]],
+      ];
+      const bassSteps: Array<Array<[number, number]>> = [
+        [[0, 20], [6, 20], [12, 15]],
+        [[0, 19], [6, 19], [12, 14]],
+        [[0, 17], [6, 17], [12, 12]],
+        [[0, 12], [8, 12]],
+        [[0, 17], [6, 17], [12, 12]],
+        [[0, 19], [6, 19], [12, 14]],
+        [[0, 17], [6, 17], [12, 12]],
+        [[0, 12], [8, 12]],
+      ];
+      const dropDrums = [
+        { k: '2...2...2...2...', s: '..............1.', h: '1.2.1.2.11211.2.', c: '....2.......2...' },
+        { k: '2...2...2...2..1', s: '....1.......1..1', h: '112.1.2.11211.21', c: '....2.......2...' },
+        { k: '2...2...2...2...', s: '....1.......1...', h: '1.2.112.1121112.', c: '....2.......2..1' },
+        { k: '2...2...2.......', s: '....2......12112', h: '112.112.1.2.....', c: '....2.......2.2.' },
+        { k: '2...2...2...2...', s: '....1.......1...', h: '1121112.1121112.', c: '....2.......2...' },
+        { k: '2...2...2..12...', s: '....1..1....1...', h: '112.1121112.1121', c: '....2.......2..1' },
+        { k: '2...2...2...2.1.', s: '....2.......2...', h: '1121112111211121', c: '....2.......2.2.' },
+        { k: '2...2...........', s: '....2...1...2122', h: '1.2.1.2.11.1....', c: '....2.....2.2..2' },
+      ];
+
+      const patterns: PatternData[] = [];
+      for (let i = 0; i < 8; i++) {
+        patterns.push({
+          drums: createEmptyPattern().drums,
+          bass: makeMelodic(bassSteps[i].map(([step, deg]) => [step, deg, false, false])),
+          synth: makeTiedRuns(synthRuns[i].map(([start, len, deg]) => [start, len, deg, false, false])),
+        });
+      }
+      for (let i = 0; i < 8; i++) {
+        patterns.push({
+          drums: {
+            kick: parseDrums(dropDrums[i].k),
+            snare: parseDrums(dropDrums[i].s),
+            hat: parseDrums(dropDrums[i].h),
+            clap: parseDrums(dropDrums[i].c),
+            rim: new Array<DrumStep>(STEPS).fill(0),
+            tom: new Array<DrumStep>(STEPS).fill(0),
+          },
+          bass: makeMelodic(bassSteps[i].map(([step, deg]) => [step, deg, step === 0, false])),
+          synth: makeTiedRuns(synthRuns[i].map(([start, len, deg]) => [start, len, deg, false, false])),
+        });
+      }
+
+      return buildState({
+        presetId: 'edm',
+        bpm: 125,
+        swing: 13,
+        root: 0, // C chromatic (full 2 octaves)
+        scale: 'chromatic',
+        barCount: 16,
+        filter: 0.82,
+        delay: 0.48,
+        reverb: 0.6,
+        mixer: { kick: 0.9, snare: 0.68, hat: 0.56, clap: 0.68, bass: 0.76, synth: 0.78 },
+        patterns,
+      });
+    },
+  },
+
+  // ---------------------------------------------------------------------------
+  // 8. CLEAR — Clean 4-bar blank canvas
   // ---------------------------------------------------------------------------
   {
     id: 'clear',

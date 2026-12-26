@@ -20,8 +20,10 @@ import {
   triggerClap,
   triggerHat,
   triggerKick,
+  triggerRim,
   triggerSnare,
   triggerSynth,
+  triggerTom,
   type MasterGraph,
 } from './voices';
 
@@ -57,6 +59,12 @@ export function schedulePatternStep(
 
   const c = pattern.drums.clap[stepIndex];
   if (c > 0) triggerClap(ctx, graph.trackInputs.clap, when, c === 2);
+
+  const r = pattern.drums.rim[stepIndex];
+  if (r > 0) triggerRim(ctx, graph.trackInputs.rim, when, r === 2);
+
+  const t = pattern.drums.tom[stepIndex];
+  if (t > 0) triggerTom(ctx, graph.trackInputs.tom, when, t === 2);
 
   const bassLen = getTiedRunLength(
     pattern.bass,
@@ -288,7 +296,9 @@ export class AudioEngine {
     if (track === 'kick') triggerKick(ctx, dest, when, accent);
     else if (track === 'snare') triggerSnare(ctx, dest, when, accent);
     else if (track === 'hat') triggerHat(ctx, dest, when, accent);
-    else triggerClap(ctx, dest, when, accent);
+    else if (track === 'clap') triggerClap(ctx, dest, when, accent);
+    else if (track === 'rim') triggerRim(ctx, dest, when, accent);
+    else triggerTom(ctx, dest, when, accent);
   }
 
   async previewNote(
