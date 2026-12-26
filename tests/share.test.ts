@@ -42,12 +42,21 @@ describe('share hash encoding', () => {
       expect(state.chain).toBe(true);
       expect(state.patterns).toHaveLength(16);
 
+      let hasTie = false;
+      let hasRimOrTom = false;
       for (let bar = 0; bar < 16; bar++) {
         const p = state.patterns[bar];
         const hasDrum = DRUM_TRACKS.some((d) => p.drums[d].some((v) => v > 0));
         const hasBass = p.bass.some((n) => n !== null);
         const hasSynth = p.synth.some((n) => n !== null);
         expect(hasDrum || hasBass || hasSynth).toBe(true);
+        if (p.bass.some((n) => n?.tie) || p.synth.some((n) => n?.tie)) hasTie = true;
+        if (p.drums.rim.some((v) => v > 0) || p.drums.tom.some((v) => v > 0)) hasRimOrTom = true;
+      }
+
+      expect(hasTie).toBe(true);
+      if (preset.id !== 'edm') {
+        expect(hasRimOrTom).toBe(true);
       }
 
       const hash = encodeStateToHash(state);
@@ -59,6 +68,9 @@ describe('share hash encoding', () => {
 
     const edmHash = encodeStateToHash(getPresetById('edm').build());
     expect(edmHash.length).toBeLessThan(450);
+    expect(edmHash).toBe(
+      '#fb=ARF9DbAQ___ReplaRDhEQEpMTgD4AJAAABXABQAQgAMBFFSQAAIAEFCQAPgwoAAAFMAFAA_ANwEMTJAA-DCgAAASwAUADYgJAFKIAAMAAAtLiAD4L6gAiCvIBwcFRQtLDU0OTojYiKv4MfhviDsBDU2IAKiv-C_435jfmNeBKQBViAD4L_hvmG-hF6gA-DD439gXB00PTxBQElICgACI6gUhIWUhAAKAAaAAAJX5v9G_gDYIQgABAEElIWVhyDcAlPm_0b-QbwYBAAEhJWUlgDUAQqg3AJL5v9G_kKYFAkCWJSUhgAcBACKoNwCN-b_Rv6hvAGWYb7Cn6G_pv4DeBAIAQQABgDYAZcin6N_pv4BuABKIZwBlgADIp-hv6b-RhQUCAaYhIUWABwEggvjf-b-Jvw',
+    );
 
     const clear = getPresetById('clear').build();
     expect(clear.barCount).toBe(4);
